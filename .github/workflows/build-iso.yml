@@ -28,11 +28,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            live-build debootstrap xorriso squashfs-tools \
+            live-build debootstrap debian-archive-keyring xorriso squashfs-tools \
             grub-pc-bin grub-efi-amd64-bin isolinux syslinux-common \
-            syslinux-utils dosfstools mtools rsync ca-certificates debian-archive-keyring
+            syslinux-utils dosfstools mtools rsync ca-certificates
       - name: Build ISO (does not flash a drive)
-        run: sudo env PROFILE="${{ inputs.profile }}" ./live-build/build-iso.sh
+        run: sudo env PROFILE="${{ inputs.profile }}" sh ./live-build/build-iso.sh
       - name: Check checksum and inspect boot catalog
         shell: bash
         run: |
