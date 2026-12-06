@@ -52,3 +52,7 @@ firmware-linux-free
 wmctrl
 x11-utils
 zram-tools
+
+# live user creation and passwordless sudo (live-config only creates the user when user-setup is installed; sudo is a Recommends, so slim needs it listed)
+user-setup
+sudo

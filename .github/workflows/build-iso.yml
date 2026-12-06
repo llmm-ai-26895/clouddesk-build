@@ -70,6 +70,11 @@ jobs:
           echo "== total installed KB"; dpkg-query --admindir=chroot/var/lib/dpkg -Wf '${Installed-Size}\n' | awk '{s+=$1} END {print s}' || true
           echo "== chroot top dirs (MB)"; du -xm --max-depth=2 chroot 2>/dev/null | sort -rn | head -25 || true
           if [ "${{ inputs.profile }}" = slim ] && [ "$sz" -gt 943718400 ]; then echo "::warning::slim ISO over the 900 MiB target ($sz bytes)"; fi
+      - name: Check the live user can log in (user-setup, sudo, autologin)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo sh live-build/verify-image.sh /tmp/fs.packages live-build/chroot
       - name: Keep ISO and checksum briefly
         uses: actions/upload-artifact@v4
         with:
