@@ -18,7 +18,7 @@ mkdir -p "$WORK/config/package-lists"
 find "$WORK/config/package-lists" -type f -name '*.list.chroot' -delete
 cp "$ROOT/profiles/$PROFILE.list.chroot" "$WORK/config/package-lists/clouddesk.list.chroot"
 cd "$WORK"
-lb config --mode debian --distribution trixie --parent-mirror-bootstrap https://deb.debian.org/debian --mirror-bootstrap https://deb.debian.org/debian --parent-mirror-chroot https://deb.debian.org/debian --mirror-chroot https://deb.debian.org/debian --parent-mirror-binary https://deb.debian.org/debian --mirror-binary https://deb.debian.org/debian --architectures amd64 --archive-areas "main contrib non-free non-free-firmware" --bootappend-live "boot=live components quiet username=user hostname=clouddesk locales=${CLOUDDESK_LOCALE:-ar_SA.UTF-8} keyboard-layouts=${CLOUDDESK_KEYMAPS:-us,ca,fr,ara} keyboard-options=grp:alt_shift_toggle"
+lb config --mode debian --security false --distribution trixie --parent-mirror-bootstrap https://deb.debian.org/debian --mirror-bootstrap https://deb.debian.org/debian --parent-mirror-chroot https://deb.debian.org/debian --mirror-chroot https://deb.debian.org/debian --parent-mirror-binary https://deb.debian.org/debian --mirror-binary https://deb.debian.org/debian --architectures amd64 --archive-areas "main contrib non-free non-free-firmware" --bootappend-live "boot=live components quiet username=user hostname=clouddesk locales=${CLOUDDESK_LOCALE:-ar_SA.UTF-8} keyboard-layouts=${CLOUDDESK_KEYMAPS:-us,ca,fr,ara} keyboard-options=grp:alt_shift_toggle"
 lb build
 ISO="$WORK/live-image-amd64.hybrid.iso"
 if [ ! -s "$ISO" ]; then echo "Expected ISO not found; inspect live-build output." >&2; exit 1; fi
