@@ -1,0 +1,3 @@
+#!/bin/sh
+# CloudDesk live image: never lock the session (no password prompt, ever). Shadows /usr/bin/xflock4.
+exit 0

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Safety net: if anything (logind, lightdm, an app) still locks the session, unlock it at once.
+while :; do
+  if [ "$(loginctl show-session "${XDG_SESSION_ID:-self}" -p LockedHint --value 2>/dev/null)" = "yes" ]; then
+    loginctl unlock-session "${XDG_SESSION_ID:-}" 2>/dev/null
+  fi
+  sleep 3
+done

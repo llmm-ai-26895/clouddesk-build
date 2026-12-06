@@ -1,0 +1,8 @@
+[Unit]
+Description=CloudDesk: keep the live session unlocked
+[Service]
+ExecStart=/usr/local/bin/clouddesk-nolock
+Restart=always
+RestartSec=2
+[Install]
+WantedBy=default.target
