@@ -40,6 +40,7 @@ class Dock(unittest.TestCase):
         # next login: the flag is cleared and the panel comes back
         self.assertTrue((d / ".cache/clouddesk-panel/dismissed").exists()); subprocess.run(["sh", str(sc)], env=env, timeout=20)
         self.assertEqual(log.read_text().count("fx"), 2)
+        self.assertIn('kill "$PID"', S.read_text()); self.assertIn("-e \"$DISMISSED\" ] && { kill", S.read_text())
         a = (R / "usr/local/lib/clouddesk/clouddesk_agent.py").read_text(); self.assertIn("clouddesk-panel", a.split('action=="stop_local_server"')[1][:300])
         h = (R / "usr/local/lib/clouddesk/index.html").read_text(); self.assertIn('id="sm-close"', h); self.assertIn("dockonly", h)
 if __name__ == "__main__": unittest.main()

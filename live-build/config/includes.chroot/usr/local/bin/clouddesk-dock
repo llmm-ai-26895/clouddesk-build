@@ -50,6 +50,8 @@ while :; do
     /usr/local/bin/clouddesk-agent --ensure-server >/dev/null 2>&1 || true
     "$FX" --no-remote --profile "$PROFILE" --new-window "$URL" >/dev/null 2>&1 &
     PID=$!
+    # when the person closes the panel (flag written by "Fermer le panneau"), end this window too: it has no close button
+    ( while kill -0 "$PID" 2>/dev/null; do [ -e "$DISMISSED" ] && { kill "$PID" 2>/dev/null; break; }; sleep 1; done ) &
     place
     wait "$PID"
     [ -e "$DISMISSED" ] && exit 0   # the person pressed "close the panel": stay closed until the next login
