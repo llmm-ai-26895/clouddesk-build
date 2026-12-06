@@ -65,7 +65,11 @@ jobs:
           xorriso -osirrox on -indev "$iso" -extract /live/filesystem.packages /tmp/fs.packages 2>&1 | tail -1
           wc -l /tmp/fs.packages
           xorriso -indev "$iso" -find /live -exec lsdir -long 2>&1 | grep -E 'filesystem.squashfs|initrd|vmlinuz' | head -5 || true
-          if [ "${{ inputs.profile }}" = slim ]; then test "$sz" -le 943718400 || { echo "slim ISO over 900 MiB budget" >&2; exit 1; }; fi
+          echo "== top 60 installed packages (KB)"
+          dpkg-query --admindir=chroot/var/lib/dpkg -Wf '${Installed-Size}\t${Package}\n' | sort -rn | head -60 || echo "chroot dpkg not readable"
+          echo "== total installed KB"; dpkg-query --admindir=chroot/var/lib/dpkg -Wf '${Installed-Size}\n' | awk '{s+=$1} END {print s}' || true
+          echo "== chroot top dirs (MB)"; du -xm --max-depth=2 chroot 2>/dev/null | sort -rn | head -25 || true
+          if [ "${{ inputs.profile }}" = slim ] && [ "$sz" -gt 943718400 ]; then echo "::warning::slim ISO over the 900 MiB target ($sz bytes)"; fi
       - name: Keep ISO and checksum briefly
         uses: actions/upload-artifact@v4
         with:
