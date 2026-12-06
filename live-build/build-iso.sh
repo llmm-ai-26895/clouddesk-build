@@ -24,6 +24,7 @@ chmod +x "$WORK"/config/includes.chroot/usr/local/lib/clouddesk/clouddesk_*.py 2
 # zip drops symlinks: recreate the enabled link unit as a real symlink
 UW="$WORK/config/includes.chroot/etc/systemd/user/default.target.wants"
 SW="$WORK/config/includes.chroot/etc/systemd/system/multi-user.target.wants"; mkdir -p "$SW"; rm -f "$SW/clouddesk-link.service"; ln -s ../clouddesk-link.service "$SW/clouddesk-link.service"
+rm -f "$SW/clouddesk-session-guard.service"; ln -s ../clouddesk-session-guard.service "$SW/clouddesk-session-guard.service"
 mkdir -p "$UW"
 if [ -f "$WORK/config/includes.chroot/etc/systemd/user/clouddesk-nolock.service" ]; then rm -f "$UW/clouddesk-nolock.service"; ln -s ../clouddesk-nolock.service "$UW/clouddesk-nolock.service"; fi
 cd "$WORK"
@@ -39,6 +40,7 @@ lb build
 # post-build proof inside the chroot (printed in the CI log)
 echo "== chroot check"; ls -l chroot/etc/systemd/user/default.target.wants/ chroot/usr/local/bin/clouddesk-link chroot/usr/local/bin/clouddesk-agent chroot/usr/local/lib/clouddesk/ 2>&1 | head -30
 test -L chroot/etc/systemd/system/multi-user.target.wants/clouddesk-link.service || { echo "link service symlink missing" >&2; exit 1; }
+test -L chroot/etc/systemd/system/multi-user.target.wants/clouddesk-session-guard.service || { echo "session guard symlink missing" >&2; exit 1; }
 test -L chroot/etc/systemd/user/default.target.wants/clouddesk-nolock.service || { echo "nolock service symlink missing" >&2; exit 1; }
 test -x chroot/usr/local/bin/clouddesk-link || { echo "clouddesk-link not executable" >&2; exit 1; }
 ISO="$WORK/live-image-amd64.hybrid.iso"

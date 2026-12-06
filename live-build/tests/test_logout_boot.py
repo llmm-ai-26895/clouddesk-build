@@ -1,0 +1,38 @@
+import os, subprocess, tempfile, unittest, stat
+from pathlib import Path
+B = Path(__file__).resolve().parents[1]; R = B / "config/includes.chroot"
+HOOK = B / "config/hooks/normal/9000-clouddesk-bootmenu.hook.binary"
+class Boot(unittest.TestCase):
+    def run_hook(self, d):
+        return subprocess.run(["sh", str(HOOK)], env=dict(os.environ, CLOUDDESK_BINARY_DIR=str(d)), capture_output=True, text=True)
+    def layout(self):
+        d = Path(tempfile.mkdtemp()); (d / "isolinux").mkdir(); (d / "boot/grub").mkdir(parents=True)
+        (d / "isolinux/isolinux.cfg").write_text("default vesamenu.c32\nprompt 0\ntimeout 0\n")
+        (d / "isolinux/live.cfg").write_text("label live-amd64\n\tmenu label ^Live system (amd64)\n\tmenu default\n\tlinux /l\n\tappend boot=live locales=fr_CA.UTF-8 keyboard-layouts=us\n")
+        (d / "boot/grub/grub.cfg").write_text('set default=0\nset timeout=-1\nmenuentry "Live system (amd64)" {\n linux /l boot=live locales=fr_CA.UTF-8 keyboard-layouts=us\n}\n')
+        return d
+    def test_auto_timeout_five_seconds_french_default_idempotent(self):
+        d = self.layout(); self.assertEqual(self.run_hook(d).returncode, 0); self.assertEqual(self.run_hook(d).returncode, 0)
+        self.assertEqual((d / "isolinux/isolinux.cfg").read_text().count("timeout 50"), 1)
+        g = (d / "boot/grub/grub.cfg").read_text(); self.assertIn("set timeout=5", g); self.assertNotIn("timeout=-1", g); self.assertEqual(g.count("clouddesk-alt"), 1)
+        live = (d / "isolinux/live.cfg").read_text(); self.assertLess(live.index("fran"), live.index("clouddesk-alt")); self.assertIn("menu default", live.split("clouddesk-alt")[0])
+        self.assertIn("locales=fr_CA", live.split("clouddesk-alt")[0]); self.assertIn("ar_SA", live.split("clouddesk-alt")[1])
+class Guard(unittest.TestCase):
+    def test_guard_script_and_unit(self):
+        s = R / "usr/local/bin/clouddesk-session-guard"; self.assertEqual(subprocess.run(["sh", "-n", str(s)]).returncode, 0)
+        t = s.read_text(); self.assertIn("greeter", t); self.assertIn("-lt 3", t); self.assertIn("systemctl restart lightdm", t); self.assertIn("HAS_USER\" = 0", t)
+        u = (R / "etc/systemd/system/clouddesk-session-guard.service").read_text(); self.assertIn("Restart=always", u); self.assertIn("WantedBy=multi-user.target", u)
+        self.assertIn("session-guard.service", (B / "build-iso.sh").read_text())
+    def test_guard_logic_with_stub_commands(self):
+        d = Path(tempfile.mkdtemp()); calls = d / "calls"
+        def stub(n, b): p = d / n; p.write_text("#!/bin/sh\n" + b + "\n"); p.chmod(0o755)
+        stub("sleep", "exit 0"); stub("systemctl", 'echo "$@" >> %s' % calls)
+        stub("loginctl", 'case "$1" in list-sessions) printf "c1 0 gdm seat0\\n";; show-session) echo greeter;; esac')
+        t = (R / "usr/local/bin/clouddesk-session-guard").read_text().replace("/run/clouddesk-session-guard.stamps", str(d / "st")).replace("while :; do", "for _i in 1 2 3 4 5 6; do")
+        sc = d / "g.sh"; sc.write_text(t)
+        subprocess.run(["sh", str(sc)], env=dict(os.environ, PATH=str(d) + ":" + os.environ["PATH"]), check=True)
+        self.assertEqual(calls.read_text().count("restart lightdm"), 3)    # rate limited: 6 greeter sightings, 3 restarts
+        stub("loginctl", 'case "$1" in list-sessions) printf "c1 0 u seat0\\n";; show-session) echo user;; esac'); calls.unlink()
+        subprocess.run(["sh", str(sc)], env=dict(os.environ, PATH=str(d) + ":" + os.environ["PATH"]), check=True)
+        self.assertFalse(calls.exists())                                   # normal session: never touched
+if __name__ == "__main__": unittest.main()

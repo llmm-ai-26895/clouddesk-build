@@ -41,3 +41,15 @@ fi
 # Plain bilingual labels on the default entry (French stays the default)
 [ -f "$CFG" ] && sed -i -e '0,/menu label \^\?Live system (amd64)$/s||menu label ^Démarrer en français / ابدأ بالفرنسية|' "$CFG" || true
 [ -f "$GRUB" ] && sed -i -e '0,/^menuentry "Live system (amd64)"/s||menuentry "Démarrer en français / ابدأ بالفرنسية"|' "$GRUB" || true
+# Auto-boot the default (French) entry after 5 seconds, BIOS (isolinux, 1/10 s units) and UEFI (grub, seconds).
+if [ -d "$BIN/isolinux" ]; then
+    for f in "$BIN"/isolinux/*.cfg; do
+        [ -f "$f" ] || continue
+        if grep -q '^[[:space:]]*timeout' "$f"; then sed -i -E 's/^([[:space:]]*)timeout[[:space:]]+[0-9]+/\1timeout 50/' "$f"; fi
+    done
+    grep -qE '^[[:space:]]*timeout[[:space:]]+[0-9]+' "$BIN/isolinux/isolinux.cfg" 2>/dev/null || echo "timeout 50" >> "$BIN/isolinux/isolinux.cfg" 2>/dev/null || true
+fi
+if [ -f "$GRUB" ]; then
+    if grep -qE '^[[:space:]]*set timeout=' "$GRUB"; then sed -i -E 's/^([[:space:]]*)set timeout=.*/\1set timeout=5/' "$GRUB"; else sed -i '1i set timeout=5' "$GRUB"; fi
+    grep -q '^[[:space:]]*set default=' "$GRUB" || sed -i '1i set default=0' "$GRUB"
+fi

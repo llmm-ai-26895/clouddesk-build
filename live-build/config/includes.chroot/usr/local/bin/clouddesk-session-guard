@@ -1,0 +1,24 @@
+#!/bin/sh
+# If the person logs out (or switches user) the login greeter would appear. This live system has no password and one user:
+# put them straight back on the desktop by restarting the display manager (it autologins like at boot).
+# Safety: only when a greeter session exists and no real user session does; at most 3 restarts per 10 minutes (no loop if autologin is broken).
+STAMPS=/run/clouddesk-session-guard.stamps
+while :; do
+    sleep 3
+    S=$(loginctl list-sessions --no-legend 2>/dev/null) || continue
+    echo "$S" | grep -q . || continue
+    HAS_GREETER=0; HAS_USER=0
+    for id in $(echo "$S" | awk '{print $1}'); do
+        c=$(loginctl show-session "$id" -p Class --value 2>/dev/null)
+        case "$c" in greeter) HAS_GREETER=1 ;; user) HAS_USER=1 ;; esac
+    done
+    [ "$HAS_GREETER" = 1 ] && [ "$HAS_USER" = 0 ] || continue
+    sleep 2
+    NOW=$(date +%s); : >> "$STAMPS"
+    RECENT=$(awk -v n="$NOW" 'n-$1<600' "$STAMPS" | wc -l)
+    if [ "$RECENT" -lt 3 ]; then
+        awk -v n="$NOW" 'n-$1<600' "$STAMPS" > "$STAMPS.t"; echo "$NOW" >> "$STAMPS.t"; mv "$STAMPS.t" "$STAMPS"
+        systemctl restart lightdm
+        sleep 15
+    fi
+done

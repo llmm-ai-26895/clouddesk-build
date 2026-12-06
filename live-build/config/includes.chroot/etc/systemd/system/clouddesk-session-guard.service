@@ -1,0 +1,10 @@
+[Unit]
+Description=CloudDesk: return to the desktop after a logout (no password, single user)
+After=lightdm.service
+[Service]
+ExecStart=/usr/local/bin/clouddesk-session-guard
+Restart=always
+RestartSec=3
+OOMScoreAdjust=-500
+[Install]
+WantedBy=multi-user.target
