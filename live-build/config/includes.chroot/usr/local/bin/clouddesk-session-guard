@@ -14,6 +14,13 @@ while :; do
     done
     [ "$HAS_GREETER" = 1 ] && [ "$HAS_USER" = 0 ] || continue
     sleep 2
+    # recheck right before acting (closes the race: the person may have logged in again during the pause)
+    HAS_USER=0; HAS_GREETER=0
+    for id in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
+        c=$(loginctl show-session "$id" -p Class --value 2>/dev/null)
+        case "$c" in greeter) HAS_GREETER=1 ;; user) HAS_USER=1 ;; esac
+    done
+    [ "$HAS_GREETER" = 1 ] && [ "$HAS_USER" = 0 ] || continue
     NOW=$(date +%s); : >> "$STAMPS"
     RECENT=$(awk -v n="$NOW" 'n-$1<600' "$STAMPS" | wc -l)
     if [ "$RECENT" -lt 3 ]; then

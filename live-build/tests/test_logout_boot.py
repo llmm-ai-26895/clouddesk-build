@@ -20,7 +20,7 @@ class Boot(unittest.TestCase):
 class Guard(unittest.TestCase):
     def test_guard_script_and_unit(self):
         s = R / "usr/local/bin/clouddesk-session-guard"; self.assertEqual(subprocess.run(["sh", "-n", str(s)]).returncode, 0)
-        t = s.read_text(); self.assertIn("greeter", t); self.assertIn("-lt 3", t); self.assertIn("systemctl restart lightdm", t); self.assertIn("HAS_USER\" = 0", t)
+        t = s.read_text(); self.assertIn("greeter", t); self.assertIn("-lt 3", t); self.assertEqual(t.count("show-session"), 2); self.assertIn("systemctl restart lightdm", t); self.assertIn("HAS_USER\" = 0", t)
         u = (R / "etc/systemd/system/clouddesk-session-guard.service").read_text(); self.assertIn("Restart=always", u); self.assertIn("WantedBy=multi-user.target", u)
         self.assertIn("session-guard.service", (B / "build-iso.sh").read_text())
     def test_guard_logic_with_stub_commands(self):
