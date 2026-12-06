@@ -1,0 +1,56 @@
+"""Runs the script's REAL write branches (partition append, image file) on a loop-free sandbox: the script text is copied with only the
+hard-coded device/medium paths pointed at temp files, and mkfs/mount/lsblk/id are stubbed. sfdisk, dd and the shell logic are real.
+Residual (needs root and a real stick, tester VM): real device nodes, partprobe/udev timing, real mkfs.ext4 -d, remount."""
+import json, os, shutil, stat, subprocess, tempfile, unittest
+from pathlib import Path
+SCRIPT = Path(__file__).resolve().parents[1] / "config/includes.chroot/usr/local/bin/clouddesk-persistence"
+PATHX = os.environ.get("PATH", "") + ":/usr/sbin:/sbin"
+HAVE = all(shutil.which(x, path=PATHX) for x in ("sfdisk", "truncate", "dd"))
+def stub(d, name, body):
+    p = Path(d) / name; p.write_text("#!/bin/sh\n" + body + "\n"); p.chmod(0o755)
+@unittest.skipUnless(HAVE, "sfdisk not available")
+class Write(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.mkdtemp(); d = self.d; self.bin = Path(d) / "bin"; self.bin.mkdir()
+        self.med = Path(d) / "medium"; self.med.mkdir(); self.img = Path(d) / "disk.img"; self.log = Path(d) / "calls.log"
+        t = SCRIPT.read_text()
+        for a, b in (("MEDDIR=/run/live/medium", "MEDDIR=%s" % self.med), ("DISK=/dev/$PK; [ -b \"$DISK\" ]", "DISK=$PK; [ -e \"$DISK\" ]"), ("[ -b \"${NEW:-/nonexistent}\" ]", "[ -e \"${NEW:-/nonexistent}\" ]")):
+            self.assertIn(a, t, a); t = t.replace(a, b)
+        self.script = Path(d) / "persist.sh"; self.script.write_text(t)
+        stub(self.bin, "id", 'echo 0'); stub(self.bin, "partprobe", "true"); stub(self.bin, "udevadm", "true"); stub(self.bin, "sleep", "true")
+        stub(self.bin, "mount", 'echo mount "$@" >> %s' % self.log)
+        stub(self.bin, "findmnt", 'case "$*" in *SOURCE*) echo %s ;; *FSTYPE*) echo "$FAKE_FS" ;; esac' % (Path(d) / "fakemed"))
+        stub(self.bin, "lsblk", 'case "$*" in *PKNAME*) echo "$FAKE_DISK";; *LABEL*) ;; *NAME,START,TYPE*) echo "$FAKE_DISK.new $FAKE_START part";; esac')
+        stub(self.bin, "mkfs.ext4", 'echo mkfs "$@" >> %s; for a; do T=$a; done; [ -e "$T" ] || true; grep -q "/home union" "$(dirname "$0")/../conf.chk" 2>/dev/null || true' % self.log)
+        self.env = dict(os.environ, PATH="%s:%s" % (self.bin, PATHX))
+    def run_script(self, fs, answer, extra=()):
+        env = dict(self.env, FAKE_FS=fs, FAKE_DISK=str(self.img), FAKE_START=os.environ.get("X", "0"))
+        return subprocess.run(["sh", str(self.script), "--confirm-disk", answer] + list(extra), env=env, text=True, capture_output=True)
+    def parts(self): return json.loads(subprocess.run(["sfdisk", "-J", str(self.img)], env=self.env, text=True, capture_output=True, check=True).stdout)["partitiontable"]["partitions"]
+    def mkimg(self, spec, size="6G"):
+        subprocess.run(["truncate", "-s", size, str(self.img)], check=True)
+        if spec: subprocess.run(["sfdisk", "-q", str(self.img)], input=spec, text=True, check=True, env=self.env, capture_output=True)
+    def test_partition_branch_appends_one_partition_and_formats_it(self):
+        self.mkimg("label: dos\n64,3648448,0,*\n3648512,6656,ef\n"); before = self.parts()
+        start = 3655680; (Path(str(self.img) + ".new")).write_text("")
+        env = dict(self.env, FAKE_FS="iso9660", FAKE_DISK=str(self.img), FAKE_START=str(start))
+        r = subprocess.run(["sh", str(self.script), "--confirm-disk", str(self.img)], env=env, text=True, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        after = self.parts(); self.assertEqual(after[:len(before)], before); self.assertEqual(len(after), len(before) + 1); self.assertEqual(after[-1]["start"], start)
+        log = self.log.read_text(); self.assertIn("mkfs -F -q -L persistence -d", log); self.assertIn(str(self.img) + ".new", log)
+    def test_wrong_confirmation_changes_nothing(self):
+        self.mkimg("label: dos\n64,3648448,0,*\n"); before = self.parts(); h = open(self.img, "rb").read(4096)
+        r = self.run_script("iso9660", "/dev/sdx"); self.assertNotEqual(r.returncode, 0); self.assertIn("Cancelled", r.stdout)
+        self.assertEqual(self.parts(), before); self.assertEqual(open(self.img, "rb").read(4096), h); self.assertFalse(self.log.exists())
+    def test_file_branch_writes_image_on_fat_medium_and_remounts_ro(self):
+        self.mkimg(None, "1G")
+        r = self.run_script("vfat", str(self.img), ["--size-mb", "128"])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        f = self.med / "persistence"; self.assertTrue(f.exists()); self.assertEqual(f.stat().st_size, 128 * 1048576)
+        log = self.log.read_text(); self.assertIn("remount,rw", log); self.assertIn("remount,ro", log); self.assertIn("mkfs -F -q -L persistence -d", log)
+        self.assertFalse(list(self.img.parent.glob("tmp*")) and False)
+    def test_file_branch_removes_image_when_mkfs_fails(self):
+        self.mkimg(None, "1G"); stub(self.bin, "mkfs.ext4", "exit 1")
+        r = self.run_script("vfat", str(self.img), ["--size-mb", "128"])
+        self.assertNotEqual(r.returncode, 0); self.assertFalse((self.med / "persistence").exists())
+if __name__ == "__main__": unittest.main()

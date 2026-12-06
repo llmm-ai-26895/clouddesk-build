@@ -1,6 +1,6 @@
 # Vérification — CloudDesk Live v7.7-dev (6 décembre 2026)
 
-- `./verify-source.sh` : 125 tests unitaires, syntaxe Python et shell; exécuté aussi par la CI avant chaque build.
+- `./verify-source.sh` : 133 tests unitaires, syntaxe Python et shell; exécuté aussi par la CI avant chaque build.
 - Builds : ISO `lean` construites en CI (runs 47675524423, 47681110293 : releases `v7.6-lean-run9`, `v7.7-dev-run10`); contrôles CI : SHA-256, catalogue El Torito, menus fr_CA/ar_SA avec `persistence`, lien symbolique de `clouddesk-link.service`, bits d'exécution.
 - Non vérifié : démarrage dans QEMU/VM ou sur matériel, Wi-Fi, UEFI/Secure Boot, persistance USB réelle, installation de python3-cryptography confirmée seulement par le journal CI du build suivant.
 
@@ -31,3 +31,9 @@ La v7.5 aligne le décompte documentaire sur les 24 tests exécutés, ajoute `fi
 
 ## v7.6 (sandbox, 6 décembre 2026)
 Historique (44 tests à l’époque; actuel : ligne 3). Client MCP officiel (mcp 2.3.0) testé sur le serveur stdio et sur le serveur admin facultatif (sortie : `live-build/tests/admin_e2e_output.txt`; sudo et nmcli simulés). Hook de menu de démarrage fr_CA testé sur des fichiers d'exemple. Échecs observés en CI (runner Ubuntu), corrigés dans la source mais non revérifiés par un build complet ici : (1) bits d'exécution perdus dans le ZIP, donc `build-iso.sh` est lancé par `sh` et les hooks/lanceur reçoivent `chmod +x` ; (2) l'hôte Ubuntu exige `lb config --mode debian` avec les miroirs `deb.debian.org` (variable `DEB_MIRROR`) ; (3) la suite de sécurité héritée `trixie/updates` renvoie 404, d'où `--security false` ; (5) conflit sysvinit-core/systemd-sysv dans le chroot (live-build hôte par défaut sur sysvinit), d'où `--initsystem systemd` ; (4) `Contents-amd64.gz` renvoie 404, d'où `--firmware-chroot false` (les paquets `firmware-*` restent dans les listes de paquets). Le paquet `debian-archive-keyring` est ajouté au workflow.
+
+## Stop and restart rule (decision of the owner, relay-side pairing consent text unchanged)
+- Stop turns auto-installs OFF durably (survives link restart and reboot). The link itself restarts and a paired device still receives commands, but an install (apt/pip/rollback) is not auto-confirmed: it needs the per-action confirmation step (his tap) until Autonomie is switched on again in the panel (no re-pairing needed). A NEW pairing tap turns auto-installs on. Tests: `tests/test_restart_rule.py`.
+- Stop does not kill an apt/dpkg/pip run that already started (killing it can break the package database); the panel says so.
+- The mock relay's grant deadline is fixed from the pairing tap (like the relay), not sliding.
+- Persistence write branches (partition append, image file) are exercised by `tests/test_persistence_write.py` with sfdisk/dd/shell real and mkfs/mount/lsblk stubbed on temp files. Residual: real device nodes, partprobe/udev timing, real mkfs -d and remount need a root run on a real stick (tester VM).

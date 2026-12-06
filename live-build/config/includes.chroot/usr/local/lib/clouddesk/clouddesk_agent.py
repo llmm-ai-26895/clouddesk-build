@@ -127,6 +127,7 @@ def wifi_connect(ssid,password):
 
 
 RESULTS_DIR="Résultats-équipe"
+OPEN_OK=frozenset(".txt .md .log .csv .json .pdf .png .jpg .jpeg .gif .webp .svg .mp3 .wav .ogg .flac .mp4 .webm .mkv .odt .ods .odp .docx .xlsx .pptx .html .htm".split())
 def results_root():
     r=Path.home()/"CloudDeskWorkspace"/RESULTS_DIR
     return r if r.is_dir() and not r.is_symlink() else None
@@ -145,6 +146,8 @@ def results_open(name):
     if not r or not isinstance(name,str) or not name or "/" in name or "\\" in name or "\x00" in name or name.startswith("."): return 400,{"ok":False,"error":"Invalid file name"}
     f=r/name
     if f.is_symlink() or not f.is_file(): return 404,{"ok":False,"error":"File not found"}
+    if f.suffix.lower() not in OPEN_OK: return 415,{"ok":False,"error":"Fichier non ouvrable ici (documents, images, texte, audio, vidéo, PDF seulement) / لا يمكن فتح هذا النوع هنا"}
+    if f.stat().st_mode&0o111: return 415,{"ok":False,"error":"Fichier exécutable refusé / ملف تنفيذي مرفوض"}
     opener="/usr/bin/xdg-open"
     if not os.access(opener,os.X_OK): return 503,{"ok":False,"error":"No opener installed"}
     try: subprocess.Popen([opener,str(f)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)

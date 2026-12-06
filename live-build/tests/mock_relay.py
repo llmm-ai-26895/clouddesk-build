@@ -20,7 +20,9 @@ class H(BaseHTTPRequestHandler):
         if p=="/machine/result": S["results"][b["id"]]=b; return self._j(200,{})
         if p=="/owner/bind":
             for m in S["machines"].values():
-                if m["code"]==b["code"]: m["bound"]=True; return self._j(200,{"bound":True})
+                if m["code"]==b["code"]:
+                    if not m["bound"]: m["grant_until"]=int((time.time()+43200)*1000)   # fixed deadline from the pairing tap, like the relay
+                    m["bound"]=True; return self._j(200,{"bound":True})
             return self._j(404,{"bound":False})
         if p=="/owner/send":  # {machine_id,tool,args,tamper?,ts?,id?}
             m=S["machines"][b["machine_id"]]; ts=b.get("ts",int(time.time())); rid=b["id"]; sig=sign(m["secret"],rid,ts,b["tool"],b.get("args",{}))
@@ -31,7 +33,7 @@ class H(BaseHTTPRequestHandler):
         if u.path=="/machine/state":   # same shape as worker v27: paired once the owner bound the code
             m=S["machines"].get(parse_qs(u.query).get("id",[""])[0])
             if not m: return self._j(401,{"error":"unauthorized"})
-            return self._j(200,{"paired":bool(m["bound"]),"revoked":False,"grant_until":int((time.time()+43200)*1000) if m["bound"] else 0})
+            return self._j(200,{"paired":bool(m["bound"]),"revoked":False,"grant_until":m.get("grant_until",0) if m["bound"] else 0})
         if u.path=="/machine/poll":
             w=int(parse_qs(u.query).get("wait",["5"])[0])
             try: return self._j(200,S["q"].get(timeout=w))
