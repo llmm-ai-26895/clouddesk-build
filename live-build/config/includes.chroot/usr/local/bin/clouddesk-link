@@ -1,6 +1,13 @@
 #!/bin/sh
-# Starts the outbound link only if a relay URL is configured. Relay: /etc/clouddesk/relay.conf (one https URL line).
-URL=$(grep -v '^#' /etc/clouddesk/relay.conf 2>/dev/null | head -n1 | tr -d ' \r')
+# Starts the outbound link only if a relay URL is configured. The image ships NO relay URL (nothing public is a working copy).
+# Order: 1) clouddesk-relay.conf in the root of the USB stick (the live medium), 2) /etc/clouddesk/relay.conf (empty in the image).
+# One https URL per file. The relay's public key stays pinned in /etc/clouddesk/relay-pubkey; a pairing tap is still required.
+MED=${CLOUDDESK_MEDIUM_DIR:-/run/live/medium}
+URL=""
+for f in "$MED/clouddesk-relay.conf" /etc/clouddesk/relay.conf; do
+    URL=$(grep -v '^#' "$f" 2>/dev/null | head -n1 | tr -d ' \r')
+    [ -n "$URL" ] && break
+done
 [ -n "$URL" ] || { echo "clouddesk-link: no relay configured; link stays off." >&2; exit 0; }
 KEY=$(grep -v '^#' /etc/clouddesk/relay-pubkey 2>/dev/null | head -n1 | tr -d ' \r')
 [ -n "$KEY" ] || { echo "clouddesk-link: no pinned relay public key; link stays off." >&2; exit 0; }
