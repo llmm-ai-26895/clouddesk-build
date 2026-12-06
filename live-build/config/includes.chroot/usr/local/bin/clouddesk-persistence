@@ -109,6 +109,7 @@ if [ "$METHOD" = partition ]; then
 else
   mount -o remount,rw "$MEDDIR" 2>/dev/null || die "Cannot make the live medium writable. Nothing done."
   IMG="$MEDDIR/persistence"
+  trap 'rm -rf "$CONF"; sync; mount -o remount,ro "$MEDDIR" 2>/dev/null || true' EXIT
   echo "Creating $IMG ($SIZE_MB MB), this can take a few minutes on a slow stick..."
   if ! dd if=/dev/zero of="$IMG" bs=1M count="$SIZE_MB" conv=fsync status=none; then rm -f "$IMG"; die "Could not write the file. Removed."; fi
   if ! mkfs.ext4 -F -q -L persistence -d "$CONF" "$IMG"; then rm -f "$IMG"; die "mkfs failed. File removed."; fi
