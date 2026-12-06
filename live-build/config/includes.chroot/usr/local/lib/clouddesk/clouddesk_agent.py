@@ -214,6 +214,9 @@ class Handler(BaseHTTPRequestHandler):
         if pth=="/api/autonomy" and isinstance(payload,dict) and set(payload)=={"autonomy"} and payload["autonomy"] in ("on","off"):
             import clouddesk_autonomy as au
             (au.set_on if payload["autonomy"]=="on" else au.set_off)(); self._send(200,json.dumps(au.status()).encode()); return
+        if pth=="/api/repair" and isinstance(payload,dict) and set(payload)<={"lang"} and payload.get("lang","fr") in ("fr","ar"):
+            import clouddesk_repair as rp
+            self._send(200,json.dumps(rp.run_playbook(payload.get("lang","fr")),ensure_ascii=False).encode()); return
         if pth=="/api/wifi" and isinstance(payload,dict):
             code,obj=local_wifi(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/chat" and isinstance(payload,dict) and set(payload)=={"text"} and isinstance(payload["text"],str) and payload["text"].strip():
