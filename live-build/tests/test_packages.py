@@ -15,4 +15,11 @@ class T(unittest.TestCase):
         self.assertIn("apt-get -s purge", t); self.assertIn("REFUSED", t)
         for k in ("network-manager", "lightdm", "ntfs-3g", "live-boot", "python3-cryptography"): self.assertIn(k, t.split("KEEP=")[1])
         self.assertIn("perl-base", t.split("KEEP=")[1]); self.assertNotIn("x11-xserver-utils purge", t)
+    def test_slimdown_parses_apt3_output_and_skips_dragging_candidates(self):
+        t = (B / "config/hooks/normal/0500-clouddesk-slimdown.hook.chroot").read_text()
+        self.assertIn("The following packages will be REMOVED:", t); self.assertNotIn("/^Remv", t)
+        self.assertIn("skipping $p", t); self.assertNotIn("\napt-get -y autoremove", t)
+        k = t.split("KEEP=")[1].split("\n")[0]
+        for x in ("xfce4-terminal", "xorg", "task-desktop", "task-xfce-desktop"): self.assertIn(x, k.replace('"', " ").split())
+        v = (B / "verify-image.sh").read_text(); self.assertIn("xfce4-terminal task-xfce-desktop", v)
 if __name__ == "__main__": unittest.main()

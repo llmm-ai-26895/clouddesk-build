@@ -1,20 +1,30 @@
 #!/bin/sh
-# Remove packages the agent and the simple desktop do not need. Guarded: the removal is simulated first and the build
-# FAILS if apt would also remove anything the system depends on (boot, desktop, network, link, Windows-disk handling).
-# desktop-base (wallpapers/themes), xorg-docs-core and the full perl package (perl-base stays; nothing of ours uses perl).
+# Remove packages the agent and the simple desktop do not need. Guarded two ways, and the build FAILS or skips, never silently removes more:
+#  1. every candidate is simulated ALONE; it is purged only when apt would remove nothing but that package (so a candidate that
+#     drags in a metapackage, the terminal or the desktop task is skipped with a message, not purged).
+#  2. a KEEP list of system packages: if a simulation touches one of them the build fails.
+# History: the first version parsed the old "Remv" lines, which apt 3 (Debian 13) no longer prints in a script, so the guard saw an
+# empty list and one purge removed xorg, task-desktop, task-xfce-desktop and xfce4-terminal. The simulation is now parsed from the
+# "The following packages will be REMOVED:" block.
 # cpp / x11-xserver-utils are kept: xrdb (used by the Xfce session for Xft settings) calls cpp.
 set -eu
-export DEBIAN_FRONTEND=noninteractive
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 WANT="desktop-base xorg-docs-core perl"
-HAVE=""
-for p in $WANT; do dpkg -s "$p" >/dev/null 2>&1 && HAVE="$HAVE $p"; done
-[ -n "$HAVE" ] || { echo "slimdown: nothing to remove"; exit 0; }
-SIM=$(apt-get -s purge $HAVE 2>&1) || { echo "slimdown: simulation failed, nothing removed" >&2; echo "$SIM" >&2; exit 0; }
-REMOVED=$(printf '%s\n' "$SIM" | awk '/^Remv /{print $2}')
-echo "slimdown: would remove: $(echo $REMOVED)"
-KEEP="network-manager network-manager-applet wpasupplicant python3 python3-cryptography python3-venv firefox-esr lightdm lightdm-gtk-greeter xfce4-session xfce4-panel xfdesktop4 thunar polkitd pkexec lxpolkit udisks2 gvfs ntfs-3g exfatprogs live-boot live-config live-config-systemd systemd-sysv sudo libc6 perl-base dbus dbus-x11 xserver-xorg-core xserver-xorg"
-for r in $REMOVED; do
-  for k in $KEEP; do [ "$r" = "$k" ] && { echo "slimdown: REFUSED, apt would also remove $r" >&2; exit 1; }; done
+KEEP="network-manager network-manager-applet wpasupplicant python3 python3-cryptography python3-venv firefox-esr lightdm lightdm-gtk-greeter xfce4-session xfce4-panel xfce4-terminal xfdesktop4 thunar polkitd pkexec lxpolkit udisks2 gvfs ntfs-3g exfatprogs live-boot live-config live-config-systemd systemd-sysv sudo libc6 perl-base dbus dbus-x11 xserver-xorg-core xserver-xorg xorg task-desktop task-xfce-desktop"
+removed_of() {  # packages apt would remove for: purge $1
+    apt-get -s purge "$1" 2>&1 | awk '/^The following packages will be REMOVED:/{f=1; next} f && /^  /{for(i=1;i<=NF;i++){gsub(/\*$/,"",$i); print $i}; next} f{exit}'
+}
+GO=""
+for p in $WANT; do
+    dpkg -s "$p" >/dev/null 2>&1 || continue
+    R=$(removed_of "$p")
+    echo "slimdown: $p -> would remove: $(echo $R)"
+    for r in $R; do
+        for k in $KEEP; do [ "$r" = "$k" ] && { echo "slimdown: REFUSED, purging $p would also remove $r" >&2; exit 1; }; done
+    done
+    OTHERS=$(printf '%s\n' "$R" | grep -vx "$p" || true)
+    [ -z "$OTHERS" ] && GO="$GO $p" || echo "slimdown: skipping $p, it would drag in: $(echo $OTHERS)"
 done
-apt-get -y purge $HAVE
-apt-get -y autoremove --purge || true
+[ -n "$GO" ] || { echo "slimdown: nothing safe to remove"; exit 0; }
+apt-get -y purge $GO
+# no autoremove: it removed nothing wanted in the first build, but it is not needed for the size goal and is the next thing that could surprise us
