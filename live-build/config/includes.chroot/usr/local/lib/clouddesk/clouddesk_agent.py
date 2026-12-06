@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 HOST="127.0.0.1"; PORT=8765; BASE_URL=f"http://{HOST}:{PORT}"
 IP_BIN="/usr/sbin/ip"; IW_BIN="/usr/sbin/iw"; NMCLI="/usr/bin/nmcli"; RFKILL="/usr/sbin/rfkill"; NMEDIT="/usr/bin/nm-connection-editor"
-HELP_URL="https://pally.com/mcp"; BROWSERS=("/usr/bin/firefox-esr","/usr/bin/firefox","/usr/bin/chromium","/usr/bin/xdg-open"); UI_PATH=Path(__file__).resolve().with_name("index.html"); MAX_BODY=768; MAX_TOOL_BODY=8192
+BROWSERS=("/usr/bin/firefox-esr","/usr/bin/firefox","/usr/bin/chromium","/usr/bin/xdg-open"); UI_PATH=Path(__file__).resolve().with_name("index.html"); MAX_BODY=768; MAX_TOOL_BODY=8192
 
 def find_browser():
     for b in BROWSERS:
@@ -60,9 +60,6 @@ def chat_log(limit=20):
                 except ValueError: pass
         except OSError: pass
     return sorted(out,key=lambda x:x["t"])[-limit:]
-
-def resolve_action(action):
-    return HELP_URL if action == "open_pally_guide" else None
 
 def parse_wifi_interfaces(iw_output):
     # Only interface names are retained; never expose SSIDs, BSSIDs, or raw iw output.
@@ -286,12 +283,6 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(payload,dict) or set(payload)!={"action"}: self._send(400,b'{"error":"one action is required"}'); return
         if urlparse(self.path).path!="/api/action": self._send(404,b'{"error":"not found"}'); return
         action=payload.get("action")
-        if action=="open_pally_guide":
-            b=find_browser()
-            if not b: self._send(503,json.dumps({"error":"No browser installed in this profile. Open manually: "+HELP_URL}).encode()); return
-            try: subprocess.Popen([b,resolve_action(action)] if b.endswith("xdg-open") else [b,"--new-window",resolve_action(action)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
-            except OSError: self._send(503,b'{"error":"Browser could not be started"}'); return
-            self._send(200,b'{"ok":true,"message":"Browser opened on the Pally MCP guide"}'); return
         if action=="open_persistence":
             term="/usr/bin/xfce4-terminal"
             if not os.access(term,os.X_OK): self._send(503,b'{"error":"Terminal not installed"}'); return

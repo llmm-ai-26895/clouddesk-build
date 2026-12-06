@@ -16,9 +16,7 @@ class LocalAgentPolicyTests(unittest.TestCase):
         self.assertFalse(agent.is_local_request("127.0.0.1","127.0.0.1:8765","https://attacker.example",True))
         self.assertTrue(agent.is_local_request("127.0.0.1","127.0.0.1:8765","http://127.0.0.1:8765",True))
     def test_only_fixed_action(self):
-        self.assertEqual(agent.resolve_action("open_pally_guide"),"https://pally.com/mcp")
-        self.assertIsNone(agent.resolve_action("https://evil.example"))
-        self.assertIsNone(agent.resolve_action("run_shell"))
+        self.assertFalse(hasattr(agent,"resolve_action")); self.assertNotIn("pally.com",Path(agent.__file__).read_text())
     def test_wifi_parser_returns_interface_names_only(self):
         parsed=agent.parse_wifi_interfaces("phy#0\n\tInterface wlan0\n\t\tssid PrivateNetwork\n\tInterface p2p-dev-wlan0\n")
         self.assertEqual(parsed,["wlan0","p2p-dev-wlan0"])
