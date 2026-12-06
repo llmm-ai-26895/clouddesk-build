@@ -28,6 +28,10 @@ class H(BaseHTTPRequestHandler):
             S["q"].put({"id":rid,"ts":ts,"tool":b["tool"],"args":b.get("args",{}),"sig":sig}); return self._j(200,{})
     def do_GET(self):
         u=urlparse(self.path)
+        if u.path=="/machine/state":   # same shape as worker v27: paired once the owner bound the code
+            m=S["machines"].get(parse_qs(u.query).get("id",[""])[0])
+            if not m: return self._j(401,{"error":"unauthorized"})
+            return self._j(200,{"paired":bool(m["bound"]),"revoked":False,"grant_until":int((time.time()+43200)*1000) if m["bound"] else 0})
         if u.path=="/machine/poll":
             w=int(parse_qs(u.query).get("wait",["5"])[0])
             try: return self._j(200,S["q"].get(timeout=w))
