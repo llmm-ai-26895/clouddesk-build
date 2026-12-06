@@ -37,3 +37,20 @@ Historique (44 tests à l’époque; actuel : ligne 3). Client MCP officiel (mcp
 - Stop does not kill an apt/dpkg/pip run that already started (killing it can break the package database); the panel says so.
 - The mock relay's grant deadline is fixed from the pairing tap (like the relay), not sliding.
 - Persistence write branches (partition append, image file) are exercised by `tests/test_persistence_write.py` with sfdisk/dd/shell real and mkfs/mount/lsblk stubbed on temp files. Residual: real device nodes, partprobe/udev timing, real mkfs -d and remount need a root run on a real stick (tester VM).
+
+## Hardware flexibility checklist (tester plan)
+
+Rule: every feature is best-effort. When a part is missing the user sees one clear FR/AR sentence, never a crash, a traceback or a blank screen. Mark each line PASS / FAIL / NOT-TESTED with the machine or VM used.
+
+- No network card, or Wi-Fi only, or USB-only networking: desktop, panel and hardware report open; link stays off with a plain message.
+- No relay file on the stick (clouddesk-relay.conf): link stays off, panel says so in FR/AR.
+- No GPU acceleration (software rendering, VM without 3D): desktop and dock work.
+- Low RAM (2 GB, then 4 GB): boots, panel opens, dock closes by itself, idle memory noted.
+- Legacy BIOS and UEFI boot (VM for each).
+- Screens: 1024x600, 1366x768, 1920x1080, and a portrait window: dock width is clamped, no content off-screen.
+- No sound card: no error dialog.
+- Missing wmctrl or xfconf-query, or a window manager that ignores hints: panel still opens, just undocked.
+- Windows disks (NTFS) mount read-only; a disk that fails to mount gives a message, not a hang.
+- Hardware report: runs with no sensors, no battery, no DMI data, a USB NIC, and when lspci or lsusb fail.
+- Operator tools (device_inventory, device_metrics) return partial JSON with empty fields when a source is missing.
+- Pressing Stop during any of the above stops work without a crash.
