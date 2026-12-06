@@ -1,0 +1,26 @@
+#!/bin/sh
+# CloudDesk: create the "persistence" partition on the USB stick you booted from (so /home survives reboots).
+# It touches ONLY the disk that holds the live medium, uses only its FREE space, never deletes a partition,
+# and asks you to type the device name to confirm. Run as root:  sudo clouddesk-persistence
+set -eu
+[ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
+MED=$(findmnt -no SOURCE /run/live/medium 2>/dev/null || true)
+[ -n "$MED" ] || { echo "Not running from a live medium (no /run/live/medium). Nothing done." >&2; exit 1; }
+DISK=/dev/$(lsblk -no PKNAME "$MED" | head -n1)
+[ -b "$DISK" ] || { echo "Cannot find the disk of $MED. Nothing done." >&2; exit 1; }
+if lsblk -no LABEL "$DISK" | grep -qx persistence; then echo "A partition labelled persistence already exists on $DISK. Nothing done."; exit 0; fi
+echo "Live medium: $MED on disk $DISK"; lsblk "$DISK"
+echo; echo "Free space on $DISK:"; parted -s "$DISK" unit GB print free | tail -n 4
+echo; echo "This will add ONE new partition in the free space of $DISK, labelled persistence (ext4)."
+echo "No existing partition is deleted. Other disks are never touched."
+printf "To continue type the disk name exactly (%s): " "$DISK"; read -r ANS
+[ "$ANS" = "$DISK" ] || { echo "Cancelled."; exit 1; }
+START=$(parted -s -m "$DISK" unit s print free | awk -F: '$5=="free"{s=$2;e=$3} END{print s":"e}')
+FS=${START%%:*}; FE=${START##*:}
+[ -n "$FS" ] && [ "$FS" != ":" ] || { echo "No free space found on $DISK. Nothing done." >&2; exit 1; }
+parted -s "$DISK" mkpart primary ext4 "$FS" "$FE"
+partprobe "$DISK"; sleep 2
+NEW=$(lsblk -lnpo NAME,TYPE "$DISK" | awk '$2=="part"{p=$1} END{print p}')
+mkfs.ext4 -F -L persistence "$NEW"
+M=$(mktemp -d); mount "$NEW" "$M"; echo "/home union" > "$M/persistence.conf"; umount "$M"; rmdir "$M"
+echo "Done: $NEW labelled persistence with /home union. Reboot from the stick: your files in /home are kept."

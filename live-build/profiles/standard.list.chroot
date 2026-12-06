@@ -21,3 +21,7 @@ firmware-misc-nonfree
 iw
 task-arabic-desktop
 fonts-noto-core
+parted
+e2fsprogs
+fdisk
+util-linux

@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=CloudDesk status screen
+Exec=/usr/local/bin/clouddesk-agent --open
+X-GNOME-Autostart-enabled=true

@@ -62,7 +62,7 @@ class SourceProfileTests(unittest.TestCase):
     def test_agent_is_loopback_only_and_has_no_arbitrary_shell_action(self):
         source=Path(agent.__file__).read_text()
         self.assertIn('HOST="127.0.0.1"',source); self.assertNotIn('"0.0.0.0"',source)
-        self.assertNotIn('shell=True',source); self.assertIn('"remote_control":False',source)
+        self.assertNotIn('shell=True',source); self.assertIn('"remote_control":read_link_state()',source)
 
     def test_checksum_manifest_uses_portable_filename(self):
         script=(Path(__file__).resolve().parents[1]/"build-iso.sh").read_text()
@@ -93,9 +93,9 @@ class SourceProfileTests(unittest.TestCase):
     def test_documented_test_count_matches_suite(self):
         base=Path(__file__).resolve().parents[1]
         count=sum(len(re.findall(r"^\s*def test_",p.read_text(),re.M)) for p in (base/"tests").glob("test_*.py"))
-        self.assertEqual(count,31)
+        self.assertEqual(count,38)
         for name in ("README.md","VERIFICATION.md"):
-            self.assertIn("31 tests unitaires",(base.parent/name).read_text(encoding="utf-8"))
+            self.assertIn("38 tests unitaires",(base.parent/name).read_text(encoding="utf-8"))
 
     def test_invalid_profile_stops_before_build(self):
         base=Path(__file__).resolve().parents[1]
@@ -116,6 +116,10 @@ class BootMenuHookTests(unittest.TestCase):
             (Path(d)/"isolinux/live.cfg").write_text("label live-amd64\n\tmenu label ^Live\n\tmenu default\n\tlinux /live/v\n\tappend boot=live locales=fr_CA.UTF-8 keyboard-layouts=us,ca,fr,ara\n")
             (Path(d)/"boot/grub/grub.cfg").write_text('menuentry "Live" {\n\tlinux /live/v boot=live locales=fr_CA.UTF-8 keyboard-layouts=us,ca,fr,ara\n}\n')
             for _ in range(2): subprocess.run(["sh",str(hook)],check=True,env={"CLOUDDESK_BINARY_DIR":d,"PATH":"/usr/bin:/bin"})
+            # no env override: cwd inside binary/ must be found
+            (Path(d)/"x").mkdir(); import shutil; shutil.copytree(d,Path(d)/"x"/"binary",ignore=shutil.ignore_patterns("x"))
+            subprocess.run(["sh",str(hook)],check=True,cwd=Path(d)/"x"/"binary",env={"PATH":"/usr/bin:/bin"})
+            self.assertEqual((Path(d)/"x/binary/isolinux/live.cfg").read_text().count("locales=ar_SA.UTF-8"),1)
             for f in ("isolinux/live.cfg","boot/grub/grub.cfg"):
                 s=(Path(d)/f).read_text()
                 self.assertEqual(s.count("locales=fr_CA.UTF-8"),1); self.assertEqual(s.count("locales=ar_SA.UTF-8 keyboard-layouts=us,ara,fr"),1)

@@ -1,0 +1,10 @@
+[Unit]
+Description=CloudDesk outbound link (opt-in: needs /etc/clouddesk/relay.conf)
+After=network-online.target
+[Service]
+ExecStart=/usr/local/bin/clouddesk-link
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+[Install]
+WantedBy=default.target

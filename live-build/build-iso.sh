@@ -19,7 +19,11 @@ find "$WORK/config/package-lists" -type f -name '*.list.chroot' -delete
 cp "$ROOT/profiles/$PROFILE.list.chroot" "$WORK/config/package-lists/clouddesk.list.chroot"
 # Zip/CI copies can drop exec bits: restore them for hooks and the launcher.
 find "$WORK/config/hooks" -type f -exec chmod +x {} + 2>/dev/null || true
-chmod +x "$WORK/config/includes.chroot/usr/local/bin/clouddesk-agent" 2>/dev/null || true
+chmod +x "$WORK"/config/includes.chroot/usr/local/bin/* 2>/dev/null || true
+chmod +x "$WORK"/config/includes.chroot/usr/local/lib/clouddesk/clouddesk_*.py 2>/dev/null || true
+# zip drops symlinks: recreate the enabled link unit as a real symlink
+UW="$WORK/config/includes.chroot/etc/systemd/user/default.target.wants"
+if [ -f "$WORK/config/includes.chroot/etc/systemd/user/clouddesk-link.service" ]; then mkdir -p "$UW"; rm -f "$UW/clouddesk-link.service"; ln -s ../clouddesk-link.service "$UW/clouddesk-link.service"; fi
 cd "$WORK"
 # Flags below were needed on a stock Ubuntu runner (observed CI failures, 6 Dec 2026):
 #  --mode debian + deb.debian.org mirrors (Ubuntu host defaults to Ubuntu mirrors);
@@ -27,8 +31,12 @@ cd "$WORK"
 #  --firmware-chroot false (Contents-amd64.gz 404; firmware-* packages come from the package lists).
 #  --initsystem systemd (host live-build defaulted to sysvinit: live-config-sysvinit conflicts with systemd-sysv in the chroot).
 DEB_MIRROR=${DEB_MIRROR:-http://deb.debian.org/debian/}
-lb config --mode debian --mirror-bootstrap "$DEB_MIRROR" --mirror-chroot "$DEB_MIRROR" --mirror-binary "$DEB_MIRROR" --security false --firmware-chroot false --initsystem systemd --distribution trixie --architectures amd64 --archive-areas "main contrib non-free non-free-firmware" --bootappend-live "boot=live components quiet username=user hostname=clouddesk locales=${CLOUDDESK_LOCALE:-fr_CA.UTF-8} keyboard-layouts=${CLOUDDESK_KEYMAPS:-us,ca,fr,ara} keyboard-options=grp:alt_shift_toggle"
+lb config --mode debian --mirror-bootstrap "$DEB_MIRROR" --mirror-chroot "$DEB_MIRROR" --mirror-binary "$DEB_MIRROR" --security false --firmware-chroot false --initsystem systemd --distribution trixie --architectures amd64 --archive-areas "main contrib non-free non-free-firmware" --bootappend-live "boot=live components persistence quiet username=user hostname=clouddesk locales=${CLOUDDESK_LOCALE:-fr_CA.UTF-8} keyboard-layouts=${CLOUDDESK_KEYMAPS:-us,ca,fr,ara} keyboard-options=grp:alt_shift_toggle"
 lb build
+# post-build proof inside the chroot (printed in the CI log)
+echo "== chroot check"; ls -l chroot/etc/systemd/user/default.target.wants/ chroot/usr/local/bin/clouddesk-link chroot/usr/local/bin/clouddesk-agent chroot/usr/local/lib/clouddesk/ 2>&1 | head -30
+test -L chroot/etc/systemd/user/default.target.wants/clouddesk-link.service || { echo "link service symlink missing" >&2; exit 1; }
+test -x chroot/usr/local/bin/clouddesk-link || { echo "clouddesk-link not executable" >&2; exit 1; }
 ISO="$WORK/live-image-amd64.hybrid.iso"
 if [ ! -s "$ISO" ]; then echo "Expected ISO not found; inspect live-build output." >&2; exit 1; fi
 OUT="$ROOT/live-image-amd64-${PROFILE}.hybrid.iso"

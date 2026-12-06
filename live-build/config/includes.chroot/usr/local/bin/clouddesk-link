@@ -1,0 +1,5 @@
+#!/bin/sh
+# Starts the outbound link only if a relay URL is configured. Relay: /etc/clouddesk/relay.conf (one https URL line).
+URL=$(grep -v '^#' /etc/clouddesk/relay.conf 2>/dev/null | head -n1 | tr -d ' \r')
+[ -n "$URL" ] || { echo "clouddesk-link: no relay configured; link stays off." >&2; exit 0; }
+exec /usr/bin/python3 /usr/local/lib/clouddesk/clouddesk_link.py --relay "$URL"

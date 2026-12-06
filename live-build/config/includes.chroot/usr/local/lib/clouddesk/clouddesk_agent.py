@@ -19,6 +19,17 @@ def is_local_request(remote_addr, host_header, origin=None, require_origin=False
     if require_origin and origin != BASE_URL: return False
     return True
 
+LINK_STATE=Path(os.environ.get("CLOUDDESK_STATE",Path.home()/".config"/"clouddesk"))
+def read_link_state():
+    """Status for the on-screen page. Never contains the machine secret."""
+    try: d=json.loads((LINK_STATE/"link-state.json").read_text())
+    except (OSError,ValueError): return {"relay":"not started","pair_code":None,"actions":[],"linked":False}
+    return {k:d.get(k) for k in ("relay","linked","pair_code","since","actions","t","error")}
+
+def request_link_stop():
+    try: (LINK_STATE/"link-stop").touch(mode=0o600); return True
+    except OSError: return False
+
 def resolve_action(action):
     return HELP_URL if action == "open_pally_guide" else None
 
@@ -53,7 +64,7 @@ def get_network_status():
     return {"interfaces":interfaces,"wifi":get_wifi_status(),"error":error}
 
 def make_status():
-    return {"system":"CloudDesk Live prototype","kernel":platform.release(),"hostname":socket.gethostname(),"network":get_network_status(),"controller":"local-only","remote_control":False,"shell_access":False,"disk_access":False}
+    return {"system":"CloudDesk Live prototype","kernel":platform.release(),"hostname":socket.gethostname(),"network":get_network_status(),"controller":"local-only","remote_control":read_link_state().get("relay")=="ok","shell_access":False,"disk_access":False}
 
 class LocalServer(ThreadingHTTPServer):
     daemon_threads=True; allow_reuse_address=True
@@ -75,6 +86,7 @@ class Handler(BaseHTTPRequestHandler):
             try: html=UI_PATH.read_text(encoding="utf-8")
             except OSError: self._send(500,b'{"error":"dashboard file missing"}'); return
             self._send(200,html.replace("__CLOUDDESK_TOKEN__",self.server.csrf_token).encode(),"text/html; charset=utf-8"); return
+        if path=="/api/link": self._send(200,json.dumps(read_link_state()).encode()); return
         if path=="/api/status": self._send(200,json.dumps(make_status(),ensure_ascii=False).encode()); return
         self._send(404,b'{"error":"not found"}')
     def do_POST(self):
@@ -95,6 +107,8 @@ class Handler(BaseHTTPRequestHandler):
             try: subprocess.Popen([b,resolve_action(action)] if b.endswith("xdg-open") else [b,"--new-window",resolve_action(action)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
             except OSError: self._send(503,b'{"error":"Browser could not be started"}'); return
             self._send(200,b'{"ok":true,"message":"Browser opened on the Pally MCP guide"}'); return
+        if action=="stop_link":
+            ok=request_link_stop(); self._send(200 if ok else 500,json.dumps({"ok":ok,"message":"Link stopped" if ok else "Could not stop link"}).encode()); return
         if action=="stop_local_server":
             self._send(200,b'{"ok":true,"message":"Local dashboard stopped"}')
             threading.Thread(target=self.server.shutdown,daemon=True).start(); return
