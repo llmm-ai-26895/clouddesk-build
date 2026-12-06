@@ -145,6 +145,8 @@ def workspace_write_file(path: str, content: str) -> str:
     try: return write_workspace_file(path, content)
     except (WorkspaceError, OSError) as exc: return f"Error: {exc}"
 
-TOOLS = {f.__name__: f for f in (system_status, network_status, service_status, apt_install, apt_upgrade,
+import clouddesk_operator as _op
+device_inventory, device_metrics = _op.device_inventory, _op.device_metrics
+TOOLS = {f.__name__: f for f in (system_status, device_inventory, device_metrics, network_status, service_status, apt_install, apt_upgrade,
          rollback_last_package_change, pip_install, network_change, network_confirm_health, read_audit_log,
          workspace_list, workspace_read_file, workspace_write_file)}
