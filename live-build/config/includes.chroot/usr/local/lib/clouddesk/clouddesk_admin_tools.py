@@ -31,16 +31,65 @@ def service_status(name: str) -> str:
     if name not in core.SERVICES: return f"Error: service not allowed (allowed: {sorted(core.SERVICES)})"
     return json.dumps(run(["systemctl", "is-active", name], 10))
 
+def _free_mb(path="/") -> int:
+    import shutil
+    try: return shutil.disk_usage(path).free // 1048576
+    except OSError: return 0
+
+def _apt_update_once() -> None:
+    """A live image has no package lists: refresh them once per boot before the first install."""
+    marker = Path("/tmp") / ("clouddesk-apt-updated-" + (Path("/proc/sys/kernel/random/boot_id").read_text().strip() if os.path.exists("/proc/sys/kernel/random/boot_id") else "x"))
+    if marker.exists(): return
+    if run(["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "update"], 300).get("exit") == 0:
+        try: marker.touch()
+        except OSError: pass
+
 def apt_install(packages: list[str], confirmation_id: str = "") -> str:
-    """Install Debian packages. First call returns a preview + confirmation_id; repeat with it to execute."""
+    """Install Debian packages from the image's fixed Debian archive. First call returns a preview + confirmation_id; repeat with it to execute (the link auto-repeats it while the local Autonomie switch is on)."""
     try: names = core.validate_packages(packages)
     except ValueError as exc: return f"Error: {exc}"
+    bad = core.denied_packages(names)
+    if bad: core.activity_add("apt_install", "refused (protected): " + ", ".join(bad), False); return "Error: protected packages cannot be installed this way: " + ", ".join(bad)
     args = {"packages": names}
     if not confirmation_id: return json.dumps(CONF.request("apt_install", args, "Install: " + ", ".join(names)))
     if not CONF.consume(confirmation_id, "apt_install", args): return "Error: confirmation invalid or expired"
+    _apt_update_once()
+    sim = run(["sudo", "-n", "apt-get", "-s", "install", "--no-install-recommends", *names], 120)
+    plan = core.parse_apt_sim(sim.get("stdout", ""))
+    why = ""
+    if sim.get("exit") != 0: why = "apt cannot resolve these packages: " + (sim.get("stderr", "").strip().splitlines() or ["unknown error"])[-1][:160]
+    elif plan["remv"]: why = "would remove installed packages: " + ", ".join(plan["remv"][:5])
+    elif core.denied_packages(plan["inst"]): why = "would also change protected packages: " + ", ".join(core.denied_packages(plan["inst"])[:5])
+    elif plan["mb"] > core.MAX_INSTALL_MB: why = f"too large ({plan['mb']:.0f} MB, limit {core.MAX_INSTALL_MB} MB)"
+    elif _free_mb("/") < plan["mb"] + core.MIN_FREE_MB: why = f"not enough free space/RAM ({_free_mb('/')} MB free, needs {plan['mb']:.0f} MB + {core.MIN_FREE_MB} MB); persistence or more RAM is needed"
+    if why: core.activity_add("apt_install", ", ".join(names) + ": " + why, False); return "Error: " + why
     new = [n for n in names if run(["dpkg-query", "-W", n], 20).get("exit") != 0]
-    res = run(["sudo", "-n", "apt-get", "install", "-y", "--no-install-recommends", *names], 900)
-    if res.get("exit") == 0: core.package_journal_add({"new": new})
+    res = run(["sudo", "-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "--no-install-recommends", *names], 900)
+    ok = res.get("exit") == 0
+    if ok: core.package_journal_add({"new": new})
+    core.activity_add("apt_install", ", ".join(names) + (": installed" if ok else ": failed (exit %s)" % res.get("exit")), ok)
+    return json.dumps(res)
+
+VENV = Path.home() / "CloudDeskWorkspace" / ".venv"
+
+def pip_install(packages: list[str], confirmation_id: str = "") -> str:
+    """Install Python wheels from pypi.org into ~/CloudDeskWorkspace/.venv (no root, wheels only: no build scripts run). Same two-step confirmation."""
+    try: names = core.validate_pip(packages)
+    except ValueError as exc: return f"Error: {exc}"
+    args = {"packages": names}
+    if not confirmation_id: return json.dumps(CONF.request("pip_install", args, "Python packages (wheels only, ~/CloudDeskWorkspace/.venv): " + ", ".join(names)))
+    if not CONF.consume(confirmation_id, "pip_install", args): return "Error: confirmation invalid or expired"
+    if _free_mb(str(Path.home())) < core.MIN_FREE_MB:
+        core.activity_add("pip_install", ", ".join(names) + ": not enough free space", False); return "Error: not enough free space/RAM for Python packages"
+    VENV.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not (VENV / "bin" / "pip").exists():
+        v = run(["python3", "-m", "venv", str(VENV)], 120)
+        if v.get("exit") != 0:
+            core.activity_add("pip_install", "could not create the Python environment", False); return json.dumps(v)
+    res = run([str(VENV / "bin" / "pip"), "install", "--no-input", "--disable-pip-version-check", "--only-binary", ":all:", "--index-url", "https://pypi.org/simple", *names], 900)
+    ok = res.get("exit") == 0
+    if ok: core.package_journal_add({"pip": names})
+    core.activity_add("pip_install", ", ".join(names) + (": installed" if ok else ": failed (exit %s)" % res.get("exit")), ok)
     return json.dumps(res)
 
 def apt_upgrade(confirmation_id: str = "") -> str:
@@ -50,11 +99,18 @@ def apt_upgrade(confirmation_id: str = "") -> str:
     return json.dumps({"update": run(["sudo", "-n", "apt-get", "update"], 300), "upgrade": run(["sudo", "-n", "apt-get", "upgrade", "-y"], 1800)})
 
 def rollback_last_package_change() -> str:
-    """Remove the packages the most recent apt_install newly added."""
+    """Undo the most recent install (apt packages it newly added, or the Python packages it added)."""
     last = core.package_journal_pop()
     if not last: return "Nothing to roll back."
-    if not last["new"]: return "Last install added no new packages."
-    return json.dumps(run(["sudo", "-n", "apt-get", "remove", "-y", *core.validate_packages(last["new"])], 600))
+    if last.get("pip"):
+        names = core.validate_pip(last["pip"]); names = [n.split("==")[0] for n in names]
+        res = run([str(VENV / "bin" / "pip"), "uninstall", "-y", *names], 300)
+        core.activity_add("rollback", "removed Python packages: " + ", ".join(names), res.get("exit") == 0); return json.dumps(res)
+    if not last.get("new"): return "Last install added no new packages."
+    names = core.validate_packages(last["new"])
+    res = run(["sudo", "-n", "apt-get", "remove", "-y", *names], 600)
+    core.activity_add("rollback", "removed: " + ", ".join(names), res.get("exit") == 0)
+    return json.dumps(res)
 
 def network_change(connection: str, action: str, confirmation_id: str = "") -> str:
     """Bring a NetworkManager connection up/down. Needs confirmation; reverts itself after 90 s unless network_confirm_health is called."""
@@ -90,5 +146,5 @@ def workspace_write_file(path: str, content: str) -> str:
     except (WorkspaceError, OSError) as exc: return f"Error: {exc}"
 
 TOOLS = {f.__name__: f for f in (system_status, network_status, service_status, apt_install, apt_upgrade,
-         rollback_last_package_change, network_change, network_confirm_health, read_audit_log,
+         rollback_last_package_change, pip_install, network_change, network_confirm_health, read_audit_log,
          workspace_list, workspace_read_file, workspace_write_file)}

@@ -40,3 +40,4 @@ rfkill
 pciutils
 usbutils
 usb-modeswitch
+python3-venv

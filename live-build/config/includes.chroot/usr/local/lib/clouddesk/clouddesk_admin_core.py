@@ -36,6 +36,47 @@ def run(argv: list[str], timeout: int = 120) -> dict:
     audit("exec", argv=argv, exit=res.get("exit"), error=res.get("error"))
     return res
 
+ACTIVITY_MAX = 200
+def activity_add(tool: str, what: str, ok: bool, src: str | None = None) -> None:
+    """One line per team action for the on-screen list. Tool names and package names only, never arguments with content."""
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    f = STATE / "activity.jsonl"
+    rec = {"t": time.strftime("%H:%M:%S"), "tool": str(tool)[:40], "what": str(what)[:160], "ok": bool(ok), "src": src or SOURCE.get()}
+    lines = f.read_text(encoding="utf-8").splitlines() if f.exists() else []
+    lines.append(json.dumps(rec, ensure_ascii=False)); tmp = STATE / "activity.jsonl.tmp"
+    tmp.write_text("\n".join(lines[-ACTIVITY_MAX:]) + "\n", encoding="utf-8"); os.chmod(tmp, 0o600); os.replace(tmp, f)
+
+def activity_list(n: int = 20) -> list[dict]:
+    f = STATE / "activity.jsonl"
+    if not f.exists(): return []
+    out = []
+    for l in f.read_text(encoding="utf-8").splitlines()[-max(1, min(n, ACTIVITY_MAX)):]:
+        try: out.append(json.loads(l))
+        except ValueError: pass
+    return out
+
+APT_DENY = re.compile(r"(linux-image.*|linux-headers.*|linux-libc-dev|grub.*|shim.*|systemd.*|libc6.*|dpkg|apt|apt-.*|sudo|policykit-1|polkitd|pkexec|openssh-server|network-manager.*|wpasupplicant|lightdm.*|live-boot.*|live-config.*|initramfs-tools.*|firmware-.*|udev|dbus|xserver-xorg-core|cloudflared|clouddesk.*)")
+MAX_INSTALL_MB = 1536
+MIN_FREE_MB = 300
+PIP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,60}(==[0-9][A-Za-z0-9.!+_-]{0,30})?")
+
+def denied_packages(names) -> list[str]:
+    return sorted({n for n in names if APT_DENY.fullmatch(n)})
+
+def parse_apt_sim(text: str) -> dict:
+    """Read `apt-get -s install` output: packages to add/upgrade, packages to remove, extra disk in MB."""
+    inst = re.findall(r"^Inst (\S+)", text, re.M); remv = re.findall(r"^Remv (\S+)", text, re.M)
+    mb = 0.0
+    m = re.search(r"After this operation, ([\d.,]+)\s*(B|kB|MB|GB) of additional disk space will be used", text)
+    if m:
+        v = float(m.group(1).replace(",", "")); mb = v * {"B": 1e-6, "kB": 1e-3, "MB": 1, "GB": 1000}[m.group(2)]
+    return {"inst": inst, "remv": remv, "mb": mb}
+
+def validate_pip(names) -> list[str]:
+    if not isinstance(names, list) or not names or len(names) > 20 or not all(isinstance(n, str) and PIP_RE.fullmatch(n) for n in names):
+        raise ValueError("invalid Python package names (name or name==version only)")
+    return list(names)
+
 def validate_packages(names) -> list[str]:
     if not isinstance(names, list) or not names or len(names) > 20 or not all(isinstance(n, str) and PKG_RE.fullmatch(n) for n in names):
         raise ValueError("invalid package names")

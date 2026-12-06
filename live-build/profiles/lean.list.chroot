@@ -31,3 +31,4 @@ pciutils
 usbutils
 wireless-regdb
 usb-modeswitch
+python3-venv

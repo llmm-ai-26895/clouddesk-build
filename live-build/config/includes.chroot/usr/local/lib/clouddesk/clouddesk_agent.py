@@ -27,7 +27,12 @@ def read_link_state():
     return {k:d.get(k) for k in ("relay","linked","pair_code","since","actions","t","error")}
 
 def request_link_stop():
-    try: (LINK_STATE/"link-stop").touch(mode=0o600); return True
+    try:
+        (LINK_STATE/"link-stop").touch(mode=0o600)
+        try:
+            import clouddesk_autonomy as _au; _au.set_off()   # Stop also ends the team's install autonomy
+        except Exception: pass
+        return True
     except OSError: return False
 
 def local_tool_call(payload):
@@ -186,6 +191,10 @@ class Handler(BaseHTTPRequestHandler):
             except OSError: self._send(500,b'{"error":"dashboard file missing"}'); return
             self._send(200,html.replace("__CLOUDDESK_TOKEN__",self.server.csrf_token).encode(),"text/html; charset=utf-8"); return
         if path=="/api/chat": self._send(200,json.dumps(chat_log()).encode()); return
+        if path=="/api/activity":
+            import clouddesk_admin_core as core; self._send(200,json.dumps(core.activity_list(20),ensure_ascii=False).encode()); return
+        if path=="/api/autonomy":
+            import clouddesk_autonomy as au; self._send(200,json.dumps(au.status()).encode()); return
         if path=="/api/link": self._send(200,json.dumps(read_link_state()).encode()); return
         if path=="/api/status": self._send(200,json.dumps(make_status(),ensure_ascii=False).encode()); return
         self._send(404,b'{"error":"not found"}')
@@ -202,6 +211,9 @@ class Handler(BaseHTTPRequestHandler):
         pth=urlparse(self.path).path
         if pth=="/api/tool" and isinstance(payload,dict):
             code,obj=local_tool_call(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
+        if pth=="/api/autonomy" and isinstance(payload,dict) and set(payload)=={"autonomy"} and payload["autonomy"] in ("on","off"):
+            import clouddesk_autonomy as au
+            (au.set_on if payload["autonomy"]=="on" else au.set_off)(); self._send(200,json.dumps(au.status()).encode()); return
         if pth=="/api/wifi" and isinstance(payload,dict):
             code,obj=local_wifi(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/chat" and isinstance(payload,dict) and set(payload)=={"text"} and isinstance(payload["text"],str) and payload["text"].strip():
@@ -215,6 +227,12 @@ class Handler(BaseHTTPRequestHandler):
             try: subprocess.Popen([b,resolve_action(action)] if b.endswith("xdg-open") else [b,"--new-window",resolve_action(action)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
             except OSError: self._send(503,b'{"error":"Browser could not be started"}'); return
             self._send(200,b'{"ok":true,"message":"Browser opened on the Pally MCP guide"}'); return
+        if action=="open_persistence":
+            term="/usr/bin/xfce4-terminal"
+            if not os.access(term,os.X_OK): self._send(503,b'{"error":"Terminal not installed"}'); return
+            try: subprocess.Popen([term,"--hold","-x","sudo","/usr/local/bin/clouddesk-persistence"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
+            except OSError: self._send(503,b'{"error":"Terminal could not be started"}'); return
+            self._send(200,b'{"ok":true,"message":"Persistence tool opened in a terminal: type the disk name to confirm"}'); return
         if action=="stop_link":
             ok=request_link_stop(); self._send(200 if ok else 500,json.dumps({"ok":ok,"message":"Link stopped" if ok else "Could not stop link"}).encode()); return
         if action=="stop_local_server":

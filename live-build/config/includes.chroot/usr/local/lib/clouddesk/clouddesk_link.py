@@ -8,11 +8,12 @@ tools in clouddesk_admin_tools run; there is no shell. Status for the on-screen 
 Stop: create the file `link-stop` in the state dir (the on-screen Stop button does this) or send SIGTERM.
 """
 from __future__ import annotations
-import argparse, base64, hashlib, hmac, json, os, secrets, signal, sys, time, urllib.request, urllib.error
+import argparse, base64, hashlib, hmac, json, os, random, secrets, signal, sys, time, urllib.request, urllib.error
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clouddesk_admin_core as core
 import clouddesk_admin_tools as tools
+import clouddesk_autonomy as autonomy
 from clouddesk_admin_core import audit
 
 FRESH_SECONDS = 120
@@ -59,6 +60,9 @@ class Verifier:
         if tool not in tools.TOOLS and tool != "chat": return "unknown tool"
         self.seen.add(rid); return None
 
+def backoff_delay(fails: int) -> float:
+    return min(60.0, 2.0 * (2 ** min(max(fails, 1) - 1, 5))) + random.uniform(0, 1.5)
+
 class Link:
     def __init__(self, relay: str, pubkey_b64: str, wait: int = 20, verifier_clock=time.time):
         self.relay, self.wait, self.id = relay.rstrip("/"), wait, load_identity()
@@ -86,10 +90,24 @@ class Link:
                 f.write(json.dumps({"t": time.time(), "text": str(req.get("args", {}).get("text", ""))[:2000]}, ensure_ascii=False) + "\n")
             audit("chat_in", id=req["id"]); return {"id": req["id"], "result": "ok"}
         audit("link_request", id=req["id"], tool=req["tool"])
-        try: out = tools.TOOLS[req["tool"]](**req.get("args", {}))
-        except TypeError as exc: out = f"Error: bad arguments ({exc})"
+        out = self.call_tool(req["tool"], req.get("args", {}))
         a = self.status["actions"]; a.append({"t": time.strftime("%H:%M:%S"), "tool": req["tool"]}); del a[:-5]
         self.write_status(); return {"id": req["id"], "result": out}
+    def call_tool(self, name: str, args: dict) -> str:
+        """Run one scoped tool. While the local Autonomie switch is on, only AUTO_TOOLS get their confirmation step repeated for them."""
+        fn = tools.TOOLS[name]
+        try: out = fn(**args)
+        except TypeError as exc: return f"Error: bad arguments ({exc})"
+        if name in autonomy.AUTO_TOOLS and autonomy.is_on():
+            try: j = json.loads(out)
+            except (ValueError, TypeError): j = None
+            if isinstance(j, dict) and j.get("needs_confirmation") and j.get("confirmation_id"):
+                audit("auto_confirm", tool=name)
+                try: out = fn(**args, confirmation_id=j["confirmation_id"])
+                except TypeError as exc: out = f"Error: bad arguments ({exc})"
+        elif name not in autonomy.AUTO_TOOLS:
+            core.activity_add(name, "", not str(out).startswith("Error"))
+        return out
     def flush_outbox(self):
         f = state_dir() / "chat-outbox.jsonl"; sent = state_dir() / "chat-outbox.sent"
         if not f.exists(): return
@@ -98,18 +116,20 @@ class Link:
             self._http("POST", "/machine/chat", {"machine_id": self.id["machine_id"], "text": json.loads(line)["text"]}); done += 1
             sent.write_text(str(done)); audit("chat_out")
     def run(self, max_loops: int | None = None):
-        n = 0
+        n = 0; fails = 0
+        autonomy.start_session_default()
         while not self.stop and not (state_dir() / "link-stop").exists():
             n += 1
             if max_loops and n > max_loops: break
             try:
                 if not self.status.get("pair_code"): self.register()
                 code, body = self._http("GET", f"/machine/poll?id={self.id['machine_id']}&wait={self.wait}", timeout=self.wait + 15)
-                self.write_status(relay="ok"); self.flush_outbox()
+                fails = 0; self.write_status(relay="ok"); self.flush_outbox()
                 if code == 200:
                     resp = self.handle(json.loads(body)); self._http("POST", "/machine/result", resp)
             except (urllib.error.URLError, OSError, ValueError) as exc:
-                self.write_status(relay="down", error=str(exc)[:80]); time.sleep(2)
+                fails += 1; self.write_status(relay="down", error=str(exc)[:80])
+                time.sleep(backoff_delay(fails))   # 2 s growing to 60 s with jitter; any success resets it
         self.write_status(relay="stopped"); audit("link_stopped")
 
 def main(argv=None) -> int:
