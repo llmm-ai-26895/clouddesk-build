@@ -52,6 +52,12 @@ class SourceProfileTests(unittest.TestCase):
         self.assertIn("firefox-esr",std); self.assertIn("firefox-esr",lrn)
         self.assertEqual(lrn-std,set()); self.assertTrue(std-lrn)  # standard = lean + extras
         self.assertIn("python3-cryptography",lrn)
+    def test_slim_profile_keeps_wifi_arabic_firefox_and_link(self):
+        base=Path(__file__).resolve().parents[1]
+        slim={x.strip() for x in (base/"profiles/slim.list.chroot").read_text().splitlines() if x.strip() and not x.startswith("#")}
+        need={"firefox-esr","fonts-noto-core","task-arabic-desktop","task-french-desktop","network-manager","wpasupplicant","iw","firmware-iwlwifi","firmware-realtek","firmware-atheros","firmware-brcm80211","firmware-mediatek","python3","python3-cryptography","parted","e2fsprogs","fdisk","lxpolkit","polkitd"}
+        self.assertEqual(need-slim,set())
+        script=(base/"build-iso.sh").read_text(); self.assertIn("--apt-recommends false",script)
     def test_build_script_has_no_device_flash_path(self):
         script=(Path(__file__).resolve().parents[1]/"build-iso.sh").read_text()
         self.assertIn("--architectures amd64",script); self.assertIn("PROFILE",script)
@@ -103,7 +109,7 @@ class SourceProfileTests(unittest.TestCase):
         env=dict(os.environ,PROFILE="unknown")
         result=subprocess.run(["sh",str(base/"build-iso.sh")],env=env,text=True,capture_output=True,timeout=10)
         self.assertEqual(result.returncode,2)
-        self.assertIn("PROFILE must be standard or lean",result.stderr)
+        self.assertIn("PROFILE must be standard, lean or slim",result.stderr)
 
 if __name__=="__main__": unittest.main()
 

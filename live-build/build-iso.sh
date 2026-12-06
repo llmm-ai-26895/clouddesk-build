@@ -3,7 +3,7 @@ set -eu
 # Build an ISO only. This script never writes to removable media or a laptop disk.
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PROFILE=${PROFILE:-standard}
-case "$PROFILE" in standard|lean) ;; *) echo "PROFILE must be standard or lean." >&2; exit 2 ;; esac
+case "$PROFILE" in standard|lean|slim) ;; *) echo "PROFILE must be standard, lean or slim." >&2; exit 2 ;; esac
 if [ "$(id -u)" -ne 0 ]; then echo "Run as root on a Debian-compatible build host." >&2; exit 2; fi
 if ! command -v lb >/dev/null 2>&1; then echo "live-build (lb) is not installed." >&2; exit 2; fi
 if ! command -v sha256sum >/dev/null 2>&1; then echo "sha256sum is required." >&2; exit 2; fi
@@ -29,6 +29,8 @@ cd "$WORK"
 # On a stock Ubuntu host set LEGACY_HOST_FLAGS="--security false --firmware-chroot false"
 # (legacy "trixie/updates" suite and Contents-amd64.gz return 404 there; firmware-* come from the package lists).
 LEGACY_HOST_FLAGS=${LEGACY_HOST_FLAGS:-}
+# slim = same desktop without apt Recommends (they pull ~2.3 GB: office suite, server/GPU firmware, speech stack); other profiles keep the old behaviour.
+if [ "$PROFILE" = slim ]; then LEGACY_HOST_FLAGS="$LEGACY_HOST_FLAGS --apt-recommends false"; fi
 DEB_MIRROR=${DEB_MIRROR:-http://deb.debian.org/debian/}
 lb config --mode debian --mirror-bootstrap "$DEB_MIRROR" --mirror-chroot "$DEB_MIRROR" --mirror-binary "$DEB_MIRROR" $LEGACY_HOST_FLAGS --initsystem systemd --distribution trixie --architectures amd64 --archive-areas "main contrib non-free non-free-firmware" --bootappend-live "boot=live components persistence quiet username=user hostname=clouddesk locales=${CLOUDDESK_LOCALE:-fr_CA.UTF-8} keyboard-layouts=${CLOUDDESK_KEYMAPS:-us,ca,fr,ara} keyboard-options=grp:alt_shift_toggle"
 lb build

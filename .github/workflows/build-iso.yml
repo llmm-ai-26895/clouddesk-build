@@ -11,6 +11,7 @@ on:
         options:
           - lean
           - standard
+          - slim
 
 permissions:
   contents: read
@@ -54,6 +55,17 @@ jobs:
           xorriso -osirrox on -indev "$iso" -extract /isolinux/live.cfg /tmp/menus/live.cfg -extract /boot/grub/grub.cfg /tmp/menus/grub.cfg 2>&1 | tail -3
           grep -n "label\|menu label\|append\|menuentry\|linux" /tmp/menus/live.cfg /tmp/menus/grub.cfg | tee /tmp/clouddesk-menus.txt
           grep -q "locales=fr_CA" /tmp/menus/live.cfg && grep -q "locales=ar_SA" /tmp/menus/live.cfg && grep -q "locales=ar_SA" /tmp/menus/grub.cfg
+      - name: Size report and budget
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd live-build
+          iso="live-image-amd64-${{ inputs.profile }}.hybrid.iso"
+          sz=$(stat -c%s "$iso"); echo "ISO bytes: $sz"
+          xorriso -osirrox on -indev "$iso" -extract /live/filesystem.packages /tmp/fs.packages 2>&1 | tail -1
+          wc -l /tmp/fs.packages
+          xorriso -indev "$iso" -find /live -exec lsdir -long 2>&1 | grep -E 'filesystem.squashfs|initrd|vmlinuz' | head -5 || true
+          if [ "${{ inputs.profile }}" = slim ]; then test "$sz" -le 943718400 || { echo "slim ISO over 900 MiB budget" >&2; exit 1; }; fi
       - name: Keep ISO and checksum briefly
         uses: actions/upload-artifact@v4
         with:
