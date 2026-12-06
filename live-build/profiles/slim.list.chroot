@@ -42,3 +42,7 @@ util-linux
 bluez
 firmware-libertas
 firmware-intel-misc
+rfkill
+pciutils
+usbutils
+wireless-regdb

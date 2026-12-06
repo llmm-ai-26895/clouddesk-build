@@ -34,3 +34,7 @@ file-roller
 mousepad
 xfce4-terminal
 xfce4-screenshooter
+rfkill
+pciutils
+usbutils
+wireless-regdb

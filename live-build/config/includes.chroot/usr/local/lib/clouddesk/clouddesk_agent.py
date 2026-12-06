@@ -6,8 +6,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 HOST="127.0.0.1"; PORT=8765; BASE_URL=f"http://{HOST}:{PORT}"
-IP_BIN="/usr/sbin/ip"; IW_BIN="/usr/sbin/iw"
-HELP_URL="https://pally.com/mcp"; BROWSERS=("/usr/bin/firefox-esr","/usr/bin/firefox","/usr/bin/chromium","/usr/bin/xdg-open"); UI_PATH=Path(__file__).resolve().with_name("index.html"); MAX_BODY=512; MAX_TOOL_BODY=8192
+IP_BIN="/usr/sbin/ip"; IW_BIN="/usr/sbin/iw"; NMCLI="/usr/bin/nmcli"; RFKILL="/usr/sbin/rfkill"; NMEDIT="/usr/bin/nm-connection-editor"
+HELP_URL="https://pally.com/mcp"; BROWSERS=("/usr/bin/firefox-esr","/usr/bin/firefox","/usr/bin/chromium","/usr/bin/xdg-open"); UI_PATH=Path(__file__).resolve().with_name("index.html"); MAX_BODY=768; MAX_TOOL_BODY=8192
 
 def find_browser():
     for b in BROWSERS:
@@ -80,6 +80,79 @@ def get_wifi_status():
     except (OSError,subprocess.TimeoutExpired):
         return {"interfaces":[],"error":"Wi-Fi diagnostics command unavailable"}
 
+# --- Local Wi-Fi chooser: used only from the on-screen panel (same-origin, token). Never reachable from the remote link or MCP tools.
+def _run(cmd,timeout=20,inp=None):
+    try:
+        r=subprocess.run(cmd,input=inp,check=False,capture_output=True,text=True,timeout=timeout)
+        return r.returncode,(r.stdout or "")
+    except (OSError,subprocess.TimeoutExpired): return 127,""
+
+def _nm_split(line):
+    parts=[];cur="";i=0
+    while i<len(line):
+        c=line[i]
+        if c=="\\" and i+1<len(line): cur+=line[i+1]; i+=2; continue
+        if c==":": parts.append(cur); cur=""
+        else: cur+=c
+        i+=1
+    parts.append(cur); return parts
+
+def wifi_scan():
+    _run([RFKILL,"unblock","wifi"],5); _run([NMCLI,"radio","wifi","on"],5)
+    rc,out=_run([NMCLI,"-t","-f","IN-USE,SSID,SIGNAL,SECURITY","dev","wifi","list","--rescan","yes"],25)
+    if rc!=0: return {"ok":False,"error":"Wi-Fi scan failed (no Wi-Fi adapter or driver?)","networks":[]}
+    seen={}
+    for line in out.splitlines():
+        f=_nm_split(line)
+        if len(f)<4 or not f[1]: continue
+        try: sig=int(f[2])
+        except ValueError: sig=0
+        if f[1] not in seen or sig>seen[f[1]]["signal"]: seen[f[1]]={"ssid":f[1],"signal":sig,"security":(f[3] if f[3] not in ("","--") else "open"),"active":f[0]=="*"}
+    return {"ok":True,"networks":sorted(seen.values(),key=lambda x:-x["signal"])[:40]}
+
+def wifi_connect(ssid,password):
+    if not isinstance(ssid,str) or not 1<=len(ssid.encode())<=32 or "\n" in ssid or "\x00" in ssid: return {"ok":False,"error":"Invalid network name"}
+    if not isinstance(password,str) or len(password)>63 or "\n" in password or "\x00" in password: return {"ok":False,"error":"Invalid password (max 63 characters)"}
+    cmd=[NMCLI,"--wait","40","dev","wifi","connect",ssid]
+    if password:
+        if len(password)<8: return {"ok":False,"error":"Password too short (8 to 63 characters)"}
+        cmd=[NMCLI,"--ask","--wait","40","dev","wifi","connect",ssid]
+    rc,out=_run(cmd,60,(password+"\n") if password else None)
+    return {"ok":rc==0,"message":"Connected" if rc==0 else "Connection failed (wrong password or weak signal)"}
+
+def wifi_diag():
+    """Local-screen help for 'no Wi-Fi': adapters, rfkill, firmware messages. Shown only on this screen."""
+    out={}
+    rc,o=_run([RFKILL,"list"],5); out["rfkill"]=o.strip()[:600] if rc==0 else "unavailable"
+    rc,o=_run(["/usr/bin/lspci","-nnk"],8); pci=[]
+    if rc==0:
+        blocks=re.split(r"\n(?=\S)",o)
+        for b in blocks:
+            if re.search(r"network|ethernet|wireless|802\.11",b.splitlines()[0] if b.splitlines() else "",re.I):
+                pci.append(" | ".join(x.strip() for x in b.splitlines() if x.strip() and not x.strip().startswith("Subsystem"))[:300])
+    rc,o=_run(["/usr/bin/lsusb"],5); usb=[l for l in o.splitlines() if re.search(r"wireless|wlan|802\.11|wi-?fi|bluetooth",l,re.I)] if rc==0 else []
+    out["adapters"]=(pci+usb)[:10]
+    rc,o=_run(["/usr/bin/nmcli","-t","-f","DEVICE,TYPE,STATE","dev"],5); out["nm_devices"]=o.strip()[:600] if rc==0 else "NetworkManager unavailable"
+    rc,o=_run(["/usr/bin/journalctl","-k","-b","--no-pager","-q"],8)
+    if rc!=0 or not o.strip(): rc,o=_run(["/usr/bin/dmesg"],8)
+    out["firmware_msgs"]=[l[-200:] for l in o.splitlines() if re.search(r"firmware|iwlwifi|rtw8|rtl8|ath1|brcm|mt79",l,re.I) and re.search(r"fail|error|missing|direct firmware load|not found|unsupported",l,re.I)][-12:] if rc==0 else []
+    return out
+
+def wifi_editor():
+    if not os.access(NMEDIT,os.X_OK): return {"ok":False,"error":"nm-connection-editor not installed"}
+    try: subprocess.Popen([NMEDIT],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
+    except OSError: return {"ok":False,"error":"Could not start the network editor"}
+    return {"ok":True,"message":"Network editor opened"}
+
+def local_wifi(payload):
+    op=payload.get("op")
+    if op=="scan" and set(payload)=={"op"}: return 200,wifi_scan()
+    if op=="diag" and set(payload)=={"op"}: return 200,{"ok":True,**wifi_diag()}
+    if op=="editor" and set(payload)=={"op"}: return 200,wifi_editor()
+    if op=="connect" and set(payload)=={"op","ssid","password"}:
+        r=wifi_connect(payload["ssid"],payload["password"]); return (200 if r.get("ok") else 400),r
+    return 400,{"error":"invalid Wi-Fi request"}
+
 def get_network_status():
     try:
         r=subprocess.run([IP_BIN,"-brief","address","show"],check=False,capture_output=True,text=True,timeout=2)
@@ -129,6 +202,8 @@ class Handler(BaseHTTPRequestHandler):
         pth=urlparse(self.path).path
         if pth=="/api/tool" and isinstance(payload,dict):
             code,obj=local_tool_call(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
+        if pth=="/api/wifi" and isinstance(payload,dict):
+            code,obj=local_wifi(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/chat" and isinstance(payload,dict) and set(payload)=={"text"} and isinstance(payload["text"],str) and payload["text"].strip():
             chat_outbox_add(payload["text"].strip()); self._send(200,b'{"ok":true}'); return
         if not isinstance(payload,dict) or set(payload)!={"action"}: self._send(400,b'{"error":"one action is required"}'); return
