@@ -74,7 +74,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo sh live-build/verify-image.sh /tmp/fs.packages live-build/chroot
+          sudo apt-get install -y -qq squashfs-tools
+          iso="live-build/live-image-amd64-${{ inputs.profile }}.hybrid.iso"
+          xorriso -osirrox on -indev "$iso" -extract /live/filesystem.squashfs /tmp/filesystem.squashfs 2>&1 | tail -1
+          sudo unsquashfs -n -f -d /tmp/rootfs /tmp/filesystem.squashfs etc usr/lib/user-setup usr/lib/live usr/share/xsessions >/dev/null || true
+          sudo sh live-build/verify-image.sh /tmp/fs.packages /tmp/rootfs
       - name: Keep ISO and checksum briefly
         uses: actions/upload-artifact@v4
         with:
