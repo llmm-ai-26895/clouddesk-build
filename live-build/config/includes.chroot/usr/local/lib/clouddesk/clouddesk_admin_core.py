@@ -1,0 +1,84 @@
+#!/usr/bin/python3
+"""Pure logic for the opt-in admin MCP: audit, validation, confirmation nonces, auto-revert.
+No MCP SDK import, so it is unit-testable. Commands run through an injectable runner."""
+from __future__ import annotations
+import hmac, json, os, re, secrets, shutil, subprocess, threading, time
+from pathlib import Path
+from typing import Callable
+
+STATE = Path(os.environ.get("CLOUDDESK_STATE", Path.home() / ".config" / "clouddesk"))
+MAX_OUT = 32 * 1024
+CONFIRM_TTL = 300
+PKG_RE = re.compile(r"[a-z0-9][a-z0-9+.\-]{0,80}")
+CONN_RE = re.compile(r"[A-Za-z0-9 _.\-]{1,60}")
+SERVICES = {"NetworkManager", "ssh", "cloudflared", "clouddesk-agent"}
+NETWORK_ACTIONS = {"up", "down"}
+
+def audit(event: str, **fields) -> None:
+    """Append one JSON line to the audit file and mirror it to journald when `logger` exists."""
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    rec = {"t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "event": event, **fields}
+    line = json.dumps(rec, ensure_ascii=False)
+    fd = os.open(STATE / "admin-audit.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f: f.write(line + "\n")
+    if shutil.which("logger"):
+        try: subprocess.run(["logger", "-t", "clouddesk-admin", line], timeout=2, check=False)
+        except (OSError, subprocess.TimeoutExpired): pass
+
+def run(argv: list[str], timeout: int = 120) -> dict:
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        res = {"exit": r.returncode, "stdout": r.stdout[-MAX_OUT:], "stderr": r.stderr[-MAX_OUT:]}
+    except subprocess.TimeoutExpired: res = {"exit": None, "error": f"timeout after {timeout}s"}
+    except OSError as exc: res = {"exit": None, "error": str(exc)}
+    audit("exec", argv=argv, exit=res.get("exit"), error=res.get("error"))
+    return res
+
+def validate_packages(names) -> list[str]:
+    if not isinstance(names, list) or not names or len(names) > 20 or not all(isinstance(n, str) and PKG_RE.fullmatch(n) for n in names):
+        raise ValueError("invalid package names")
+    return list(names)
+
+class Confirmations:
+    """Two-step gate for risky actions: the first call returns a preview and a one-time id; only a
+    second call carrying that id (and the same action+args) executes. The human decision itself
+    stays in the Pally chat; this class only stops accidental one-shot execution."""
+    def __init__(self, ttl: int = CONFIRM_TTL, clock: Callable[[], float] = time.time):
+        self.ttl, self.clock, self._p, self._lock = ttl, clock, {}, threading.Lock()
+    def request(self, action: str, args: dict, preview: str) -> dict:
+        cid = secrets.token_urlsafe(12)
+        with self._lock: self._p[cid] = (action, json.dumps(args, sort_keys=True), self.clock() + self.ttl)
+        audit("confirm_requested", action=action, args=args)
+        return {"needs_confirmation": True, "confirmation_id": cid, "preview": preview, "expires_in_s": self.ttl}
+    def consume(self, cid: str, action: str, args: dict) -> bool:
+        with self._lock:
+            item = self._p.pop(cid, None)
+        ok = bool(item) and item[0] == action and hmac.compare_digest(item[1], json.dumps(args, sort_keys=True)) and self.clock() <= item[2]
+        audit("confirm_used" if ok else "confirm_rejected", action=action)
+        return ok
+
+class AutoRevert:
+    """Run `revert()` after `seconds` unless `confirm_health()` is called first."""
+    def __init__(self): self._t = None; self._lock = threading.Lock(); self.reverted = False
+    def arm(self, seconds: int, revert: Callable[[], None]) -> None:
+        with self._lock:
+            if self._t: self._t.cancel()
+            self.reverted = False
+            def fire(): self.reverted = True; audit("auto_revert_fired"); revert()
+            self._t = threading.Timer(seconds, fire); self._t.daemon = True; self._t.start()
+        audit("auto_revert_armed", seconds=seconds)
+    def confirm_health(self) -> bool:
+        with self._lock:
+            if self._t and self._t.is_alive(): self._t.cancel(); audit("auto_revert_cancelled"); return True
+        return False
+
+def package_journal_add(entry: dict) -> None:
+    f = STATE / "package-journal.json"
+    j = json.loads(f.read_text()) if f.exists() else []
+    j.append(entry); f.write_text(json.dumps(j)); os.chmod(f, 0o600)
+
+def package_journal_pop() -> dict | None:
+    f = STATE / "package-journal.json"
+    j = json.loads(f.read_text()) if f.exists() else []
+    if not j: return None
+    last = j.pop(); f.write_text(json.dumps(j)); return last

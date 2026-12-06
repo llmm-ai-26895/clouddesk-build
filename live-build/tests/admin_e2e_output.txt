@@ -1,0 +1,9 @@
+no token -> rejected: ExceptionGroup
+tools: ['system_status', 'network_status', 'service_status', 'apt_install', 'apt_upgrade', 'rollback_last_package_change', 'network_change', 'network_confirm_health', 'read_audit_log', 'workspace_list', 'workspace_read_file', 'workspace_write_file']
+bad pkg -> Error: invalid package names
+preview -> Install: vim
+wrong args with id -> Error: confirmation invalid or expired
+confirmed -> {"exit": 0, "stdout": "", "stderr": ""}
+service not allowed -> Error: service not allowed (allowed: ['NetworkManager', 'clouddesk-agent', 'cloudflared', 'ssh'])
+net preview -> nmcli connection down 'Home WiFi' (auto-revert in 1s)
+health -> no pending revert (already fired or none armed)

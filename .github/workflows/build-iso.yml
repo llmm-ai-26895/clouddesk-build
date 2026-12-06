@@ -1,0 +1,54 @@
+name: Build CloudDesk Live ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Image profile (lean omits Firefox ESR)
+        required: true
+        default: lean
+        type: choice
+        options:
+          - lean
+          - standard
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install Debian live-build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            live-build debootstrap xorriso squashfs-tools \
+            grub-pc-bin grub-efi-amd64-bin isolinux syslinux-common \
+            syslinux-utils dosfstools mtools rsync ca-certificates
+      - name: Build ISO (does not flash a drive)
+        run: sudo env PROFILE="${{ inputs.profile }}" ./live-build/build-iso.sh
+      - name: Check checksum and inspect boot catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd live-build
+          iso="live-image-amd64-${{ inputs.profile }}.hybrid.iso"
+          test -s "$iso"
+          sha256sum -c "$iso.sha256"
+          xorriso -indev "$iso" -report_el_torito plain 2>&1 | tee /tmp/clouddesk-el-torito.txt
+          grep -qi "El Torito" /tmp/clouddesk-el-torito.txt
+      - name: Keep ISO and checksum briefly
+        uses: actions/upload-artifact@v4
+        with:
+          name: clouddesk-live-${{ inputs.profile }}
+          path: |
+            live-build/live-image-amd64-${{ inputs.profile }}.hybrid.iso
+            live-build/live-image-amd64-${{ inputs.profile }}.hybrid.iso.sha256
+          if-no-files-found: error
+          retention-days: 1

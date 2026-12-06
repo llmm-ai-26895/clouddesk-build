@@ -1,0 +1,3 @@
+# Optional local MCP host support; not installed in the ISO build.
+# Pinned to the upstream release observed on 2026-12-06.
+mcp==2.3.0

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=CloudDesk Live — tableau local
+Comment=Ouvrir le tableau de démonstration
+Exec=/usr/local/bin/clouddesk-agent --open
+Icon=utilities-terminal
+Terminal=false
+Categories=System;Utility;

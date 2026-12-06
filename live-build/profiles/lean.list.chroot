@@ -1,0 +1,23 @@
+# Debian trixie packages for CloudDesk Live lean profile
+task-xfce-desktop
+xfce4-xkb-plugin
+console-setup
+keyboard-configuration
+locales
+task-french-desktop
+firefox-esr
+network-manager
+network-manager-applet
+python3
+iproute2
+ca-certificates
+firmware-linux
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+firmware-brcm80211
+firmware-mediatek
+firmware-misc-nonfree
+iw
+task-arabic-desktop
+fonts-noto-core
