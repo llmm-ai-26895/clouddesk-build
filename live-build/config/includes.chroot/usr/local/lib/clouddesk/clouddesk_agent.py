@@ -153,6 +153,9 @@ def local_wifi(payload):
     op=payload.get("op")
     if op=="scan" and set(payload)=={"op"}: return 200,wifi_scan()
     if op=="diag" and set(payload)=={"op"}: return 200,{"ok":True,**wifi_diag()}
+    if op=="hwreport" and set(payload)=={"op"}:
+        import clouddesk_repair as rp
+        return 200,rp.hardware_report(os.path.expanduser("~/CloudDeskWorkspace/rapport-materiel.txt"))
     if op=="editor" and set(payload)=={"op"}: return 200,wifi_editor()
     if op=="connect" and set(payload)=={"op","ssid","password"}:
         r=wifi_connect(payload["ssid"],payload["password"]); return (200 if r.get("ok") else 400),r
