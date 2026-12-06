@@ -170,6 +170,24 @@ def get_network_status():
 def make_status():
     return {"system":"CloudDesk Live prototype","kernel":platform.release(),"hostname":socket.gethostname(),"network":get_network_status(),"controller":"local-only","remote_control":read_link_state().get("relay")=="ok","shell_access":False,"disk_access":False}
 
+_PERSIST={"state":"idle","msg":""}
+def persist_on():
+    try: return os.path.isdir("/run/live/persistence") and bool(os.listdir("/run/live/persistence"))
+    except OSError: return False
+def persist_plan():
+    try: r=subprocess.run(["sudo","-n","/usr/local/bin/clouddesk-persistence","--plan"],capture_output=True,text=True,timeout=40,stdin=subprocess.DEVNULL)
+    except (OSError,subprocess.TimeoutExpired): return {"ok":False,"error":"plan failed"}
+    m=re.search(r"^PLAN-ONLY disk=(/dev/[a-z0-9]+) method=(partition|file) size_mb=(\d+) free_mib=(\d*)",r.stdout,re.M)
+    if r.returncode!=0 or not m: return {"ok":False,"error":(r.stdout+r.stderr).strip()[-300:] or "no plan"}
+    return {"ok":True,"disk":m.group(1),"method":m.group(2),"size_mb":int(m.group(3)),"text":r.stdout.strip()}
+def persist_apply(disk):
+    def run():
+        _PERSIST.update(state="running",msg="")
+        try: r=subprocess.run(["sudo","-n","/usr/local/bin/clouddesk-persistence","--confirm-disk",disk],capture_output=True,text=True,timeout=1800,stdin=subprocess.DEVNULL); _PERSIST.update(state="done" if r.returncode==0 else "error",msg=(r.stdout+r.stderr).strip()[-300:])
+        except (OSError,subprocess.TimeoutExpired): _PERSIST.update(state="error",msg="failed")
+    if _PERSIST["state"]=="running": return
+    threading.Thread(target=run,daemon=True).start()
+
 class LocalServer(ThreadingHTTPServer):
     daemon_threads=True; allow_reuse_address=True
 class Handler(BaseHTTPRequestHandler):
@@ -193,6 +211,7 @@ class Handler(BaseHTTPRequestHandler):
         if path=="/api/chat": self._send(200,json.dumps(chat_log()).encode()); return
         if path=="/api/activity":
             import clouddesk_admin_core as core; self._send(200,json.dumps(core.activity_list(20),ensure_ascii=False).encode()); return
+        if path=="/api/persist": self._send(200,json.dumps({"on":persist_on(),**_PERSIST}).encode()); return
         if path=="/api/autonomy":
             import clouddesk_autonomy as au; self._send(200,json.dumps(au.status()).encode()); return
         if path=="/api/link": self._send(200,json.dumps(read_link_state()).encode()); return
@@ -214,6 +233,13 @@ class Handler(BaseHTTPRequestHandler):
         if pth=="/api/autonomy" and isinstance(payload,dict) and set(payload)=={"autonomy"} and payload["autonomy"] in ("on","off"):
             import clouddesk_autonomy as au
             (au.set_on if payload["autonomy"]=="on" else au.set_off)(); self._send(200,json.dumps(au.status()).encode()); return
+        if pth=="/api/persist" and isinstance(payload,dict):
+            if payload.get("op")=="plan": self._send(200,json.dumps(persist_plan(),ensure_ascii=False).encode()); return
+            if payload.get("op")=="apply" and isinstance(payload.get("disk"),str) and re.fullmatch(r"/dev/[a-z0-9]+",payload["disk"]):
+                pl=persist_plan()
+                if not pl.get("ok") or pl["disk"]!=payload["disk"]: self._send(409,b'{"error":"plan changed"}'); return
+                persist_apply(payload["disk"]); self._send(200,b'{"ok":true}'); return
+            self._send(400,b'{"error":"bad request"}'); return
         if pth=="/api/repair" and isinstance(payload,dict) and set(payload)<={"lang"} and payload.get("lang","fr") in ("fr","ar"):
             import clouddesk_repair as rp
             self._send(200,json.dumps(rp.run_playbook(payload.get("lang","fr")),ensure_ascii=False).encode()); return

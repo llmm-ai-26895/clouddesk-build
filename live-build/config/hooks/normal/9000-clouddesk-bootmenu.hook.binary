@@ -22,7 +22,7 @@ if [ -f "$CFG" ] && ! grep -q 'clouddesk-alt' "$CFG"; then
     # Split at marker: original part stays, copy is rewritten as a second label.
     sed -n '1,/^__CLOUDDESK_COPY__$/p' "$CFG.tmp" | sed '$d' > "$CFG.new"
     sed -n '/^__CLOUDDESK_COPY__$/,$p' "$CFG.tmp" | sed '1d' \
-      | sed -e 's/^label .*/label clouddesk-alt/' -e 's/menu label .*/menu label ^Live system (Arabic, ar_SA)/' -e '/^[[:space:]]*menu default/d' \
+      | sed -e 's/^label .*/label clouddesk-alt/' -e 's/menu label .*/menu label ^Démarrer en arabe / ابدأ بالعربية/' -e '/^[[:space:]]*menu default/d' \
       | retarget >> "$CFG.new"
     mv "$CFG.new" "$CFG"; rm -f "$CFG.tmp"
 fi
@@ -35,6 +35,9 @@ if [ -f "$GRUB" ] && ! grep -q 'clouddesk-alt' "$GRUB"; then
       inb && /^}/ { inb=0; done=1 }
       END { if (blk!="") printf "\n# clouddesk-alt\n%s", blk > "/dev/stderr" }
     ' "$GRUB" > "$GRUB.new" 2> "$GRUB.copy"
-    sed -e '1,2{/^$/d}' -e 's/^menuentry "[^"]*"/menuentry "Live system (Arabic, ar_SA)"/' "$GRUB.copy" | retarget >> "$GRUB.new"
+    sed -e '1,2{/^$/d}' -e 's/^menuentry "[^"]*"/menuentry "Démarrer en arabe / ابدأ بالعربية"/' "$GRUB.copy" | retarget >> "$GRUB.new"
     mv "$GRUB.new" "$GRUB"; rm -f "$GRUB.copy"
 fi
+# Plain bilingual labels on the default entry (French stays the default)
+[ -f "$CFG" ] && sed -i -e '0,/menu label \^\?Live system (amd64)$/s//menu label ^Démarrer en français \/ ابدأ بالفرنسية/' "$CFG" || true
+[ -f "$GRUB" ] && sed -i -e '0,/^menuentry "Live system (amd64)"/s//menuentry "Démarrer en français \/ ابدأ بالفرنسية"/' "$GRUB" || true

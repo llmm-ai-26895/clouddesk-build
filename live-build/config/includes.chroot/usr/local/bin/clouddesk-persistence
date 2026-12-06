@@ -12,8 +12,8 @@
 # MBR/GPT, or an MBR already has 4 entries). It asks you to type the device name to confirm. Test hook: CLOUDDESK_PERSIST_DRYRUN=1 CLOUDDESK_PERSIST_DISK=<image>
 # CLOUDDESK_PERSIST_MED=<name> CLOUDDESK_PERSIST_FSTYPE=<fs> prints the plan only and writes nothing.
 set -eu
-SIZE_MB=2048
-while [ $# -gt 0 ]; do case "$1" in --size-mb) SIZE_MB=${2:?}; shift 2 ;; *) echo "Usage: sudo clouddesk-persistence [--size-mb N]" >&2; exit 2 ;; esac; done
+SIZE_MB=2048; PLAN_ONLY=0; CONFIRM_DISK=""
+while [ $# -gt 0 ]; do case "$1" in --size-mb) SIZE_MB=${2:?}; shift 2 ;; --plan) PLAN_ONLY=1; shift ;; --confirm-disk) CONFIRM_DISK=${2:?}; shift 2 ;; *) echo "Usage: sudo clouddesk-persistence [--size-mb N] [--plan] [--confirm-disk /dev/X]" >&2; exit 2 ;; esac; done
 case "$SIZE_MB" in ''|*[!0-9]*) echo "--size-mb needs a number." >&2; exit 2 ;; esac
 [ "$SIZE_MB" -ge 128 ] && [ "$SIZE_MB" -le 4000 ] || { echo "--size-mb must be 128 to 4000." >&2; exit 2; }
 DRY=${CLOUDDESK_PERSIST_DRYRUN:-0}
@@ -96,8 +96,9 @@ else
   echo; echo "Plan: create the file $MEDDIR/persistence ($SIZE_MB MB, ext4 inside, label persistence, /home persistence) on the live medium."
   echo "Nothing existing is changed. Other disks are never touched."
 fi
+if [ "$PLAN_ONLY" = 1 ]; then echo "PLAN-ONLY disk=$DISK method=$METHOD size_mb=${SIZE_MB} free_mib=${FREE:-}"; exit 0; fi
 if [ "$DRY" = 1 ]; then echo "PLAN method=$METHOD start=${START:-} end=${END:-} free_mib=${FREE:-} size_mb=${SIZE_MB}"; exit 0; fi
-printf "To continue type the disk name exactly (%s): " "$DISK"; read -r ANS
+if [ -n "$CONFIRM_DISK" ]; then ANS=$CONFIRM_DISK; else printf "To continue type the disk name exactly (%s): " "$DISK"; read -r ANS; fi
 [ "$ANS" = "$DISK" ] || { echo "Cancelled."; exit 1; }
 CONF=$(mktemp -d); echo "/home union" > "$CONF/persistence.conf"
 trap 'rm -rf "$CONF"' EXIT
