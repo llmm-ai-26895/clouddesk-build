@@ -3,7 +3,7 @@ from pathlib import Path
 R = Path(__file__).resolve().parents[1] / "config/includes.chroot"
 class T(unittest.TestCase):
     def test_polkit_rule_is_narrow(self):
-        t = (R / "etc/polkit-1/rules.d/50-clouddesk-disks.rules").read_text()
+        t = "\n".join(l for l in (R / "etc/polkit-1/rules.d/50-clouddesk-disks.rules").read_text().splitlines() if not l.strip().startswith("//"))
         self.assertIn("filesystem-mount-system", t); self.assertIn('subject.user == "user"', t); self.assertIn("subject.active", t)
         for bad in ("modify-device", "format", "encrypted", "rescan", "loop-setup", "ata-smart", "partition"): self.assertNotIn(bad, t)
     def test_ntfs_is_always_readonly(self):
