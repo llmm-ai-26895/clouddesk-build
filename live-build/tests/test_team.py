@@ -35,7 +35,8 @@ class Res(unittest.TestCase):
         with mock.patch.object(a.Path, "home", return_value=Path(h)), mock.patch.object(a.subprocess, "Popen") as P, mock.patch("clouddesk_admin_core.audit"), mock.patch.dict(os.environ, {"CLOUDDESK_STATE": h}):
             self.assertEqual([x["name"] for x in a.results_list()], ["a.txt"])
             (r / "x.desktop").write_text("[Desktop Entry]"); (r / "run.sh").write_text("x"); (r / "p.txt").write_text("x"); os.chmod(r / "p.txt", 0o755)
-            for bad in ("x.desktop", "run.sh", "p.txt", "../x", "lnk", ".hid", "", "a/b", 5, "missing"): self.assertNotEqual(a.results_open(bad)[0], 200, bad)
+            (r / "p.html").write_text("x"); (r / "p.svg").write_text("x")
+            for bad in ("p.html", "p.svg", "x.desktop", "run.sh", "p.txt", "../x", "lnk", ".hid", "", "a/b", 5, "missing"): self.assertNotEqual(a.results_open(bad)[0], 200, bad)
             P.assert_not_called()
             with mock.patch.object(a.os, "access", return_value=True): self.assertEqual(a.results_open("a.txt")[0], 200)
             self.assertEqual(P.call_args[0][0][0], "/usr/bin/xdg-open")

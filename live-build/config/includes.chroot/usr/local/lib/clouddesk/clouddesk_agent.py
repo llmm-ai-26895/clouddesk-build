@@ -127,7 +127,7 @@ def wifi_connect(ssid,password):
 
 
 RESULTS_DIR="Résultats-équipe"
-OPEN_OK=frozenset(".txt .md .log .csv .json .pdf .png .jpg .jpeg .gif .webp .svg .mp3 .wav .ogg .flac .mp4 .webm .mkv .odt .ods .odp .docx .xlsx .pptx .html .htm".split())
+OPEN_OK=frozenset(".txt .md .log .csv .json .pdf .png .jpg .jpeg .gif .webp .mp3 .wav .ogg .flac .mp4 .webm .mkv .odt .ods .odp .docx .xlsx .pptx".split())
 def results_root():
     r=Path.home()/"CloudDeskWorkspace"/RESULTS_DIR
     return r if r.is_dir() and not r.is_symlink() else None

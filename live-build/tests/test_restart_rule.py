@@ -5,7 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_pairing_stop as TP
 L, au, core = TP.L, TP.au, TP.core
 class Rule(unittest.TestCase):
-    """Rule (Andro approved the consent text): Stop turns auto-installs off and they stay off across a link restart or reboot.
+    """Rule (consent text per the signed v27 pairing wording): Stop turns auto-installs off and they stay off across a link restart or reboot.
     Commands still arrive after a restart for a paired device, but an install needs his per-action tap (confirmation step) until he
     re-enables Autonomie in the panel (no re-pairing needed). A NEW pairing tap turns auto-installs on again."""
     def setUp(self): core.STOP.clear(); (core.STATE / "link-stop").unlink(missing_ok=True); au._file().unlink(missing_ok=True)
