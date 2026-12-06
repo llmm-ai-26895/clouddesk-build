@@ -37,7 +37,8 @@ class PersistencePlanTests(unittest.TestCase):
         for guard in ('dos|gpt', 'LASTEND', '[ "$START" -ge "$LASTEND" ]'):
             self.assertIn(guard, s[:i])
         self.assertNotIn("sfdisk -", s.replace("sfdisk -J", "").replace("sfdisk --append", ""))
-    def test_real_append_on_disposable_image_keeps_existing_partitions(self):
+    def test_plan_then_separate_sfdisk_append_on_image_keeps_existing_partitions(self):
+        # Covers: script PLAN (dry-run) + the identical sfdisk --append command run separately. NOT the script write path: that runs in the tester VM (root, loop image).
         import json, re
         line = [l for l in SCRIPT.read_text().splitlines() if "sfdisk --append" in l and l.strip().startswith("echo")][0]
         self.assertIn('"$START,,L" | sfdisk --append --quiet "$DISK"', line)
