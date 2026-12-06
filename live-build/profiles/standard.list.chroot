@@ -42,3 +42,17 @@ usb-modeswitch
 python3-venv
 ntfs-3g
 exfatprogs
+curl
+jq
+zip
+unzip
+rsync
+iputils-ping
+traceroute
+ethtool
+mtr-tiny
+bind9-dnsutils
+smartmontools
+htop
+bubblewrap
+openssh-client
