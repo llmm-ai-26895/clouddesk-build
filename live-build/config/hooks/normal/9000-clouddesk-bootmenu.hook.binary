@@ -1,0 +1,33 @@
+#!/bin/sh
+# Add a second boot entry (fr_CA, keyboards ca,us,fr) next to the default one (ar_SA).
+# Runs in the live-build binary stage, after isolinux/grub files are generated.
+set -eu
+FR_LOCALE="fr_CA.UTF-8"; FR_KEYS="ca,us,fr"
+BIN=${CLOUDDESK_BINARY_DIR:-binary}
+retarget() { sed -e "s/locales=[^ ]*/locales=$FR_LOCALE/" -e "s/keyboard-layouts=[^ ]*/keyboard-layouts=$FR_KEYS/"; }
+CFG="$BIN/isolinux/live.cfg"
+if [ -f "$CFG" ] && ! grep -q 'clouddesk-fr' "$CFG"; then
+    awk '
+      /^label /{ if (blk!="" && !done) { first=blk; done=1 } else if (blk!="" && !done) {} blk="" }
+      { blk = blk $0 "\n"; all = all $0 "\n" }
+      END { if (!done) first=blk; printf "%s", all; printf "\n__CLOUDDESK_COPY__\n%s", first }
+    ' "$CFG" > "$CFG.tmp"
+    # Split at marker: original part stays, copy is rewritten as a second label.
+    sed -n '1,/^__CLOUDDESK_COPY__$/p' "$CFG.tmp" | sed '$d' > "$CFG.new"
+    sed -n '/^__CLOUDDESK_COPY__$/,$p' "$CFG.tmp" | sed '1d' \
+      | sed -e 's/^label .*/label clouddesk-fr/' -e 's/menu label .*/menu label ^Live system (Français, fr_CA)/' -e '/^[[:space:]]*menu default/d' \
+      | retarget >> "$CFG.new"
+    mv "$CFG.new" "$CFG"; rm -f "$CFG.tmp"
+fi
+GRUB="$BIN/boot/grub/grub.cfg"
+if [ -f "$GRUB" ] && ! grep -q 'clouddesk-fr' "$GRUB"; then
+    awk '
+      /^menuentry / && !done { inb=1 }
+      inb { blk = blk $0 "\n" }
+      { print }
+      inb && /^}/ { inb=0; done=1 }
+      END { if (blk!="") printf "\n# clouddesk-fr\n%s", blk > "/dev/stderr" }
+    ' "$GRUB" > "$GRUB.new" 2> "$GRUB.copy"
+    sed -e '1,2{/^$/d}' -e 's/^menuentry "[^"]*"/menuentry "Live system (Français, fr_CA)"/' "$GRUB.copy" | retarget >> "$GRUB.new"
+    mv "$GRUB.new" "$GRUB"; rm -f "$GRUB.copy"
+fi

@@ -1,8 +1,8 @@
 # Langue et clavier
 
-La demande est un système live de langue française. Le build fixe `locales=fr_CA.UTF-8` (français canadien, choix de construction provisoire cohérent avec le domicile de l’utilisateur à Toronto), ajoute la tâche Debian `task-french-desktop`, et installe le paquet de commutation clavier Xfce.
+Langue par défaut du live : arabe, `ar_SA.UTF-8`, avec les dispositions `us,ca,fr,ara` (Alt+Shift pour changer). Le menu de démarrage propose une deuxième entrée « Live system (Français, fr_CA) » avec `locales=fr_CA.UTF-8 keyboard-layouts=ca,us,fr`. Cette entrée est ajoutée par le hook `live-build/config/hooks/normal/9000-clouddesk-bootmenu.hook.binary` à isolinux (`live.cfg`) et à GRUB (`grub.cfg`). À la construction, `CLOUDDESK_LOCALE` et `CLOUDDESK_KEYMAPS` remplacent la langue et les claviers par défaut de la première entrée (la deuxième reste en fr_CA). Les profils installent `task-french-desktop`, `task-arabic-desktop` et `fonts-noto-core`.
 
-Le démarrage propose quatre dispositions (`us,ca,fr,ara`); `keyboard-options=grp:alt_shift_toggle` permet de les parcourir avec Alt+Shift. Cela évite de présumer le clavier physique. Le choix de disposition par défaut est `us`; l’utilisateur peut changer vers `ca` ou `fr`. Cette sélection doit être vérifiée après compilation sur le vrai laptop.
+Le hook a été testé seulement sur des fichiers d'exemple au format live-build, pas dans une vraie construction ni au démarrage.
 
 Références consultées le 6 décembre 2026:
 - Manuel Debian Live, langue et clavier au démarrage: https://live-team.pages.debian.net/live-manual/html/live-manual/customizing-run-time-behaviours.en.html
