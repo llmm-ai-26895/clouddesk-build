@@ -41,3 +41,5 @@ pciutils
 usbutils
 usb-modeswitch
 python3-venv
+ntfs-3g
+exfatprogs
