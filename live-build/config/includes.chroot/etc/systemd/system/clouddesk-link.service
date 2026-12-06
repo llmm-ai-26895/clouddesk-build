@@ -1,0 +1,25 @@
+[Unit]
+Description=CloudDesk team link (system service: keeps running without the desktop, runs as the live user)
+After=live-config.service network-online.target NetworkManager.service
+Wants=network-online.target
+ConditionPathExists=/home/user
+[Service]
+User=user
+Group=user
+Environment=HOME=/home/user
+# Wait up to 30 s for a network (ignored if it fails: the link retries with backoff anyway).
+ExecStartPre=-/usr/bin/nm-online -q -t 30
+ExecStart=/usr/local/bin/clouddesk-link
+# on-failure: restarts after a crash, but NOT after the red Stop button (clean exit 0).
+# No NoNewPrivileges: the scoped install tools run "sudo -n apt-get ..." and sudo needs setuid.
+Restart=on-failure
+RestartSec=5
+# Team work has priority over the human desktop, and survives memory pressure (the desktop is sacrificed first).
+CPUWeight=200
+IOWeight=200
+OOMScoreAdjust=-300
+MemoryLow=64M
+MemoryMax=70%
+TasksMax=512
+[Install]
+WantedBy=multi-user.target

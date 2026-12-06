@@ -1,0 +1,7 @@
+#!/bin/sh
+# At login: a visible results folder shared with the person at the keyboard (read it, open files from the panel).
+W="$HOME/CloudDeskWorkspace"; R="$W/Résultats-équipe"
+mkdir -p "$R" "$HOME/Desktop" 2>/dev/null || exit 0
+chmod 755 "$W" "$R" 2>/dev/null
+[ -e "$HOME/Desktop/Résultats - نتائج الفريق" ] || ln -s "$R" "$HOME/Desktop/Résultats - نتائج الفريق" 2>/dev/null
+exit 0

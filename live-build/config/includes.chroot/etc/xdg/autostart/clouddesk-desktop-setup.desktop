@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=CloudDesk results folder
+Exec=/usr/local/bin/clouddesk-desktop-setup
+Terminal=false
+NoDisplay=true

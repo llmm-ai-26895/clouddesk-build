@@ -125,6 +125,33 @@ def wifi_connect(ssid,password):
     rc,out=_run(cmd,60,(password+"\n") if password else None)
     return {"ok":rc==0,"message":"Connected" if rc==0 else "Connection failed (wrong password or weak signal)"}
 
+
+RESULTS_DIR="Résultats-équipe"
+def results_root():
+    r=Path.home()/"CloudDeskWorkspace"/RESULTS_DIR
+    return r if r.is_dir() and not r.is_symlink() else None
+def results_list():
+    r=results_root(); out=[]
+    if not r: return out
+    try:
+        for e in sorted(r.iterdir(),key=lambda x:-x.stat().st_mtime)[:50]:
+            if e.name.startswith(".") or e.is_symlink() or not e.is_file(): continue
+            out.append({"name":e.name,"size":e.stat().st_size,"mtime":int(e.stat().st_mtime)})
+    except OSError: pass
+    return out
+def results_open(name):
+    """Open one regular file of the results folder in the user's session (the panel asks the person first)."""
+    r=results_root()
+    if not r or not isinstance(name,str) or not name or "/" in name or "\\" in name or "\x00" in name or name.startswith("."): return 400,{"ok":False,"error":"Invalid file name"}
+    f=r/name
+    if f.is_symlink() or not f.is_file(): return 404,{"ok":False,"error":"File not found"}
+    opener="/usr/bin/xdg-open"
+    if not os.access(opener,os.X_OK): return 503,{"ok":False,"error":"No opener installed"}
+    try: subprocess.Popen([opener,str(f)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
+    except OSError: return 503,{"ok":False,"error":"Could not open the file"}
+    import clouddesk_admin_core as core; core.audit("local_open_result",name=name[:80])
+    return 200,{"ok":True}
+
 def wifi_diag():
     """Local-screen help for 'no Wi-Fi': adapters, rfkill, firmware messages. Shown only on this screen."""
     out={}
@@ -214,6 +241,7 @@ class Handler(BaseHTTPRequestHandler):
         if path=="/api/chat": self._send(200,json.dumps(chat_log()).encode()); return
         if path=="/api/activity":
             import clouddesk_admin_core as core; self._send(200,json.dumps(core.activity_list(20),ensure_ascii=False).encode()); return
+        if path=="/api/results": self._send(200,json.dumps(results_list(),ensure_ascii=False).encode()); return
         if path=="/api/persist": self._send(200,json.dumps({"on":persist_on(),**_PERSIST}).encode()); return
         if path=="/api/autonomy":
             import clouddesk_autonomy as au; self._send(200,json.dumps(au.status()).encode()); return
@@ -246,6 +274,8 @@ class Handler(BaseHTTPRequestHandler):
         if pth=="/api/repair" and isinstance(payload,dict) and set(payload)<={"lang"} and payload.get("lang","fr") in ("fr","ar"):
             import clouddesk_repair as rp
             self._send(200,json.dumps(rp.run_playbook(payload.get("lang","fr")),ensure_ascii=False).encode()); return
+        if pth=="/api/open" and isinstance(payload,dict) and set(payload)=={"name"}:
+            code,obj=results_open(payload["name"]); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/wifi" and isinstance(payload,dict):
             code,obj=local_wifi(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/chat" and isinstance(payload,dict) and set(payload)=={"text"} and isinstance(payload["text"],str) and payload["text"].strip():

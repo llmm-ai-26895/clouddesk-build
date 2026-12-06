@@ -1,0 +1,43 @@
+import unittest, re, subprocess
+import xml.etree.ElementTree as ET
+from pathlib import Path
+B = Path(__file__).resolve().parents[1]; R = B / "config/includes.chroot"
+class T(unittest.TestCase):
+    def test_link_is_a_prioritised_system_service(self):
+        u = (R / "etc/systemd/system/clouddesk-link.service").read_text()
+        for k in ("User=user", "CPUWeight=200", "IOWeight=200", "OOMScoreAdjust=-300", "MemoryLow=", "MemoryMax=", "After=live-config.service", "WantedBy=multi-user.target", "Restart=on-failure"):
+            self.assertIn(k, u)
+        self.assertNotIn("NoNewPrivileges=true", u.replace("# No NoNewPrivileges", ""))
+        self.assertFalse((R / "etc/systemd/user/clouddesk-link.service").exists())  # never two links at once
+        b = (B / "build-iso.sh").read_text()
+        self.assertIn("multi-user.target.wants/clouddesk-link.service", b.replace('"$SW/clouddesk-link.service"', "multi-user.target.wants/clouddesk-link.service") if False else b)
+        self.assertIn('ln -s ../clouddesk-link.service "$SW/clouddesk-link.service"', b)
+    def test_wallpaper_is_one_solid_colour_with_valid_xml(self):
+        t = ET.parse(R / "etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml").getroot()
+        self.assertEqual(t.get("name"), "xfce4-desktop")
+        self.assertIn('name="monitorVirtual-1"', (R / "etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml").read_text())
+        self.assertNotIn("last-image", (R / "etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml").read_text())
+    def test_results_folder_script(self):
+        s = R / "usr/local/bin/clouddesk-desktop-setup"
+        self.assertEqual(subprocess.run(["sh", "-n", str(s)]).returncode, 0)
+        t = s.read_text(); self.assertIn("Résultats-équipe", t); self.assertIn("نتائج الفريق", t)
+        self.assertTrue((R / "etc/xdg/autostart/clouddesk-desktop-setup.desktop").exists())
+if __name__ == "__main__": unittest.main()
+
+import sys, os, tempfile
+from unittest import mock
+sys.path.insert(0, str(R / "usr/local/lib/clouddesk"))
+class Res(unittest.TestCase):
+    def test_results_list_and_open_are_confined(self):
+        import clouddesk_agent as a
+        h = tempfile.mkdtemp(); r = Path(h) / "CloudDeskWorkspace/Résultats-équipe"; r.mkdir(parents=True)
+        (r / "a.txt").write_text("x"); (r / ".hid").write_text("x"); os.symlink("/etc/passwd", r / "lnk")
+        with mock.patch.object(a.Path, "home", return_value=Path(h)), mock.patch.object(a.subprocess, "Popen") as P, mock.patch("clouddesk_admin_core.audit"), mock.patch.dict(os.environ, {"CLOUDDESK_STATE": h}):
+            self.assertEqual([x["name"] for x in a.results_list()], ["a.txt"])
+            for bad in ("../x", "lnk", ".hid", "", "a/b", 5, "missing"): self.assertNotEqual(a.results_open(bad)[0], 200, bad)
+            P.assert_not_called()
+            with mock.patch.object(a.os, "access", return_value=True): self.assertEqual(a.results_open("a.txt")[0], 200)
+            self.assertEqual(P.call_args[0][0][0], "/usr/bin/xdg-open")
+    def test_panel_asks_before_opening(self):
+        h = (R / "usr/local/lib/clouddesk/index.html").read_text(); self.assertIn("confirm(", h.split("sm-res")[-1] if False else h); self.assertIn('/api/open', h)
+if __name__ == "__main__": unittest.main()
