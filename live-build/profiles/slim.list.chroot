@@ -40,3 +40,5 @@ e2fsprogs
 fdisk
 util-linux
 bluez
+firmware-libertas
+firmware-intel-misc
