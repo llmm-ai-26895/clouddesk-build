@@ -35,6 +35,8 @@ jobs:
             apt-get install -y --no-install-recommends live-build debootstrap xorriso squashfs-tools grub-pc-bin grub-efi-amd64-bin isolinux syslinux syslinux-common syslinux-utils dosfstools mtools rsync ca-certificates debian-archive-keyring
             sh ./live-build/build-iso.sh
           '
+      - name: Install xorriso on the runner (for the post-build check)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xorriso
       - name: Check checksum and inspect boot catalog
         shell: bash
         run: |
@@ -45,6 +47,7 @@ jobs:
           sha256sum -c "$iso.sha256"
           xorriso -indev "$iso" -report_el_torito plain 2>&1 | tee /tmp/clouddesk-el-torito.txt
           grep -qi "El Torito" /tmp/clouddesk-el-torito.txt
+          for f in /isolinux/live.cfg /boot/grub/grub.cfg; do echo "=== $f"; xorriso -osirrox on -indev "$iso" -cat "$f" 2>/dev/null || true; done | tee /tmp/clouddesk-menus.txt
       - name: Keep ISO and checksum briefly
         uses: actions/upload-artifact@v4
         with:

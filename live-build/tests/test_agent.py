@@ -57,7 +57,7 @@ class SourceProfileTests(unittest.TestCase):
         self.assertNotIn("/dev/sd",script); self.assertNotIn("dd if=",script)
         self.assertIn("trap 'exit 130' INT",script)
         self.assertIn("trap cleanup EXIT",script)
-        self.assertIn(":-us,ca,fr,ara}",script); self.assertIn("ar_SA.UTF-8",script)
+        self.assertIn(":-us,ca,fr,ara}",script); self.assertIn(":-fr_CA.UTF-8}",script)
         self.assertIn("keyboard-options=grp:alt_shift_toggle",script)
     def test_agent_is_loopback_only_and_has_no_arbitrary_shell_action(self):
         source=Path(agent.__file__).read_text()
@@ -113,9 +113,9 @@ class BootMenuHookTests(unittest.TestCase):
         hook=Path(__file__).resolve().parents[1]/"config/hooks/normal/9000-clouddesk-bootmenu.hook.binary"
         with tempfile.TemporaryDirectory() as d:
             (Path(d)/"isolinux").mkdir(); (Path(d)/"boot/grub").mkdir(parents=True)
-            (Path(d)/"isolinux/live.cfg").write_text("label live-amd64\n\tmenu label ^Live\n\tmenu default\n\tlinux /live/v\n\tappend boot=live locales=ar_SA.UTF-8 keyboard-layouts=us,ca,fr,ara\n")
-            (Path(d)/"boot/grub/grub.cfg").write_text('menuentry "Live" {\n\tlinux /live/v boot=live locales=ar_SA.UTF-8 keyboard-layouts=us,ca,fr,ara\n}\n')
+            (Path(d)/"isolinux/live.cfg").write_text("label live-amd64\n\tmenu label ^Live\n\tmenu default\n\tlinux /live/v\n\tappend boot=live locales=fr_CA.UTF-8 keyboard-layouts=us,ca,fr,ara\n")
+            (Path(d)/"boot/grub/grub.cfg").write_text('menuentry "Live" {\n\tlinux /live/v boot=live locales=fr_CA.UTF-8 keyboard-layouts=us,ca,fr,ara\n}\n')
             for _ in range(2): subprocess.run(["sh",str(hook)],check=True,env={"CLOUDDESK_BINARY_DIR":d,"PATH":"/usr/bin:/bin"})
             for f in ("isolinux/live.cfg","boot/grub/grub.cfg"):
                 s=(Path(d)/f).read_text()
-                self.assertEqual(s.count("locales=ar_SA.UTF-8"),1); self.assertEqual(s.count("locales=fr_CA.UTF-8 keyboard-layouts=ca,us,fr"),1)
+                self.assertEqual(s.count("locales=fr_CA.UTF-8"),1); self.assertEqual(s.count("locales=ar_SA.UTF-8 keyboard-layouts=us,ara,fr"),1)

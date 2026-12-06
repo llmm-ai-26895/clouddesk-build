@@ -11,7 +11,7 @@ Cible provisoire : Debian 13 stable, amd64/x86-64, XFCE, interface française. L
 
 ## Corrections v7.5
 
-Le profil lean contient maintenant `firefox-esr`, appelé par le lanceur du tableau. Le poids ajouté à l’image et les performances sur matériel modeste restent à mesurer. Le démarrage propose `us,ca,fr,ara`; `ara` est le nom XKB documenté pour la disposition arabe. La langue par défaut est l’arabe (`ar_SA.UTF-8`); le menu de démarrage propose aussi le français `fr_CA.UTF-8` (claviers `ca,us,fr`); `CLOUDDESK_LOCALE` remplace la langue par défaut à la construction. La configuration clavier n’a pas encore été testée dans une ISO démarrée.
+Le profil lean contient maintenant `firefox-esr`, appelé par le lanceur du tableau. Le poids ajouté à l’image et les performances sur matériel modeste restent à mesurer. Le démarrage propose `us,ca,fr,ara`; `ara` est le nom XKB documenté pour la disposition arabe. La langue par défaut est le français canadien (`fr_CA.UTF-8`, décision d’Andro du 6 décembre 2026); le menu de démarrage propose aussi l’arabe `ar_SA.UTF-8` (claviers `us,ara,fr`); `CLOUDDESK_LOCALE` remplace la langue par défaut à la construction. La configuration clavier n’a pas encore été testée dans une ISO démarrée.
 
 ## Tests de source
 

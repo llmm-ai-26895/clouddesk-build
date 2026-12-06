@@ -24,10 +24,10 @@ cd "$WORK"
 # Flags below were needed on a stock Ubuntu runner (observed CI failures, 6 Dec 2026):
 #  --mode debian + deb.debian.org mirrors (Ubuntu host defaults to Ubuntu mirrors);
 #  --security false (legacy "trixie/updates" suite returns 404);
-#  --initsystem systemd (host live-build picked live-config-sysvinit, conflicts with systemd-sysv);
 #  --firmware-chroot false (Contents-amd64.gz 404; firmware-* packages come from the package lists).
+#  --initsystem systemd (host live-build defaulted to sysvinit: live-config-sysvinit conflicts with systemd-sysv in the chroot).
 DEB_MIRROR=${DEB_MIRROR:-http://deb.debian.org/debian/}
-lb config --mode debian --initsystem systemd --parent-mirror-bootstrap "$DEB_MIRROR" --mirror-bootstrap "$DEB_MIRROR" --parent-mirror-chroot "$DEB_MIRROR" --mirror-chroot "$DEB_MIRROR" --parent-mirror-binary "$DEB_MIRROR" --mirror-binary "$DEB_MIRROR" --security false --firmware-chroot false --distribution trixie --architectures amd64 --archive-areas "main contrib non-free non-free-firmware" --bootappend-live "boot=live components quiet username=user hostname=clouddesk locales=${CLOUDDESK_LOCALE:-ar_SA.UTF-8} keyboard-layouts=${CLOUDDESK_KEYMAPS:-us,ca,fr,ara} keyboard-options=grp:alt_shift_toggle"
+lb config --mode debian --mirror-bootstrap "$DEB_MIRROR" --mirror-chroot "$DEB_MIRROR" --mirror-binary "$DEB_MIRROR" --security false --firmware-chroot false --initsystem systemd --distribution trixie --architectures amd64 --archive-areas "main contrib non-free non-free-firmware" --bootappend-live "boot=live components quiet username=user hostname=clouddesk locales=${CLOUDDESK_LOCALE:-fr_CA.UTF-8} keyboard-layouts=${CLOUDDESK_KEYMAPS:-us,ca,fr,ara} keyboard-options=grp:alt_shift_toggle"
 lb build
 ISO="$WORK/live-image-amd64.hybrid.iso"
 if [ ! -s "$ISO" ]; then echo "Expected ISO not found; inspect live-build output." >&2; exit 1; fi
