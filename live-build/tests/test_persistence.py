@@ -30,6 +30,32 @@ class PersistencePlanTests(unittest.TestCase):
     def test_no_table_never_creates_one(self):
         rc, out = self.plan(None, "iso9660")
         self.assertNotEqual(rc, 0); self.assertNotIn("PLAN", out)
+    def test_only_table_change_is_one_guarded_sfdisk_append(self):
+        s = "\n".join(l for l in SCRIPT.read_text().splitlines() if not l.lstrip().startswith("#"))
+        self.assertEqual(s.count("sfdisk --append"), 1)
+        i = s.index("sfdisk --append")
+        for guard in ('dos|gpt', 'LASTEND', '[ "$START" -ge "$LASTEND" ]'):
+            self.assertIn(guard, s[:i])
+        self.assertNotIn("sfdisk -", s.replace("sfdisk -J", "").replace("sfdisk --append", ""))
+    def test_real_append_on_disposable_image_keeps_existing_partitions(self):
+        import json, re
+        line = [l for l in SCRIPT.read_text().splitlines() if "sfdisk --append" in l and l.strip().startswith("echo")][0]
+        self.assertIn('"$START,,L" | sfdisk --append --quiet "$DISK"', line)
+        for spec in ("label: dos\n64,3648448,0,*\n3648512,6656,ef\n", "label: gpt\n,2G,U\n,1G,L\n"):
+            with tempfile.TemporaryDirectory() as d:
+                img = Path(d) / "d.img"
+                subprocess.run(["truncate", "-s", "6G", str(img)], check=True)
+                subprocess.run(["sfdisk", "-q", str(img)], input=spec, text=True, check=True, env=ENV, capture_output=True)
+                def parts(): return json.loads(subprocess.run(["sfdisk", "-J", str(img)], env=ENV, text=True, capture_output=True, check=True).stdout)["partitiontable"]["partitions"]
+                before = parts()
+                env = dict(ENV, CLOUDDESK_PERSIST_DRYRUN="1", CLOUDDESK_PERSIST_DISK=str(img), CLOUDDESK_PERSIST_FSTYPE="iso9660")
+                plan = subprocess.run(["sh", str(SCRIPT)], env=env, text=True, capture_output=True).stdout
+                start = int(re.search(r"PLAN method=partition start=(\d+)", plan).group(1))
+                subprocess.run(["sfdisk", "--append", "--quiet", str(img)], input="%d,,L\n" % start, text=True, check=True, env=ENV, capture_output=True)
+                after = parts()
+                self.assertEqual(after[:len(before)], before)
+                self.assertEqual(len(after), len(before) + 1)
+                self.assertGreaterEqual(after[-1]["start"], max(p["start"] + p["size"] for p in before))
     def test_script_never_writes_a_partition_table_or_deletes(self):
         s = SCRIPT.read_text()
         for bad in ("mklabel", "mktable", "sfdisk --delete", "wipefs", "rm -rf /", "parted -s \"$DISK\" rm"):

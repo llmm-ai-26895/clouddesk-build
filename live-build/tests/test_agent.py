@@ -100,9 +100,9 @@ class SourceProfileTests(unittest.TestCase):
     def test_documented_test_count_matches_suite(self):
         base=Path(__file__).resolve().parents[1]
         count=sum(len(re.findall(r"^\s*def test_",p.read_text(),re.M)) for p in (base/"tests").glob("test_*.py"))
-        self.assertEqual(count,61)
+        self.assertEqual(count,63)
         for name in ("README.md","VERIFICATION.md"):
-            self.assertIn("44 tests unitaires",(base.parent/name).read_text(encoding="utf-8"))
+            self.assertIn(f"{count} tests unitaires",(base.parent/name).read_text(encoding="utf-8"))
 
     def test_invalid_profile_stops_before_build(self):
         base=Path(__file__).resolve().parents[1]

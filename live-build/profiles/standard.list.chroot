@@ -38,3 +38,6 @@ rfkill
 pciutils
 usbutils
 wireless-regdb
+usb-modeswitch
+usbmuxd
+modemmanager

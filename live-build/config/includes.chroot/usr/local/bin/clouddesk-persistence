@@ -6,8 +6,10 @@
 #     to a bigger stick): one new ext4 partition labelled persistence is added in that space. Nothing is deleted or resized.
 #  B) FILE: no free space but the live medium is FAT32/exFAT (typical Rufus "ISO mode" stick): an ext4 image file named
 #     "persistence" is created in the root of that medium (default 2048 MB, at most free space minus 64 MB, below 4 GB).
-# It touches ONLY the disk that holds the live medium, never deletes or resizes anything, never writes a partition table,
-# and asks you to type the device name to confirm. Test hook: CLOUDDESK_PERSIST_DRYRUN=1 CLOUDDESK_PERSIST_DISK=<image>
+# It touches ONLY the disk that holds the live medium, never deletes, moves or resizes an existing partition and never creates
+# a new partition table. The ONLY change to the table is method A: one entry appended with "sfdisk --append"
+# into free space after the end of the last partition (re-checked right before writing; refused if the table changed, is not
+# MBR/GPT, or an MBR already has 4 entries). It asks you to type the device name to confirm. Test hook: CLOUDDESK_PERSIST_DRYRUN=1 CLOUDDESK_PERSIST_DISK=<image>
 # CLOUDDESK_PERSIST_MED=<name> CLOUDDESK_PERSIST_FSTYPE=<fs> prints the plan only and writes nothing.
 set -eu
 SIZE_MB=2048
@@ -73,7 +75,7 @@ case "$PLAN" in
       if [ "$LABEL" = dos ] && [ "$NP" -ge 4 ]; then echo "The MBR table already has 4 primary partitions: a partition cannot be added."
       else METHOD=partition; fi
     else echo "Not enough free space after the last partition ($FREE MiB, need 512)."; fi ;;
-  NOTABLE) echo "No readable partition table on $DISK, so no partition will be created (this tool never writes a partition table)." ;;
+  NOTABLE) echo "No readable partition table on $DISK, so no partition will be created (this tool never creates a partition table)." ;;
   *) echo "The partition table of $DISK could not be read." ;;
 esac
 if [ -z "$METHOD" ]; then
@@ -100,6 +102,10 @@ printf "To continue type the disk name exactly (%s): " "$DISK"; read -r ANS
 CONF=$(mktemp -d); echo "/home union" > "$CONF/persistence.conf"
 trap 'rm -rf "$CONF"' EXIT
 if [ "$METHOD" = partition ]; then
+  case "$LABEL" in dos|gpt) ;; *) die "Unsupported partition table type ($LABEL). Nothing done." ;; esac
+  LASTEND=$(sfdisk -J "$DISK" 2>/dev/null | "$PY" -c 'import sys,json;ps=json.load(sys.stdin)["partitiontable"].get("partitions",[]);print(max([p["start"]+p["size"] for p in ps] or [0]))' 2>/dev/null || echo bad)
+  case "$LASTEND" in ''|*[!0-9]*) die "Cannot re-read the partition table. Nothing done." ;; esac
+  [ "$START" -ge "$LASTEND" ] || die "The partition table changed since the check. Nothing done."
   echo "$START,,L" | sfdisk --append --quiet "$DISK" || die "sfdisk could not add the partition. Nothing was formatted."
   partprobe "$DISK" 2>/dev/null || true; udevadm settle 2>/dev/null || true; sleep 2
   NEW=$(lsblk -lnpo NAME,START,TYPE "$DISK" | awk -v s="$START" '$3=="part" && $2==s {print $1}' | head -n1)
