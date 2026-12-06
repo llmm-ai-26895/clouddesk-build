@@ -1,0 +1,4 @@
+# zram-tools: compressed swap in RAM (about 2:1 to 3:1), half of RAM at most, used before anything else.
+ALGO=zstd
+PERCENT=50
+PRIORITY=100

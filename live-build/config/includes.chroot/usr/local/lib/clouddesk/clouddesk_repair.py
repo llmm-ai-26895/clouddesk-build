@@ -138,6 +138,15 @@ def hardware_report(save_to=None) -> dict:
     if not usb: add("aucun peripherique USB (hors hubs)")
     sec("rfkill / حجب الراديو")
     add(_run(["rfkill", "list"], 5)[1].strip() or "rfkill: rien (aucune radio vue par le noyau)")
+    sec("Memoire / الذاكرة")
+    mi = {}
+    for ln in _cat("/proc/meminfo", 4096).splitlines():
+        k, _, v = ln.partition(":")
+        try: mi[k] = int(v.split()[0]) // 1024
+        except (ValueError, IndexError): pass
+    add("RAM %s Mo, disponible %s Mo | swap %s Mo, libre %s Mo | zram: %s | cpus: %s" % (mi.get("MemTotal", "?"), mi.get("MemAvailable", "?"), mi.get("SwapTotal", "?"), mi.get("SwapFree", "?"), "oui" if os.path.exists("/sys/block/zram0") else "non", os.cpu_count()))
+    rc, o = _run(["ps", "-eo", "rss,comm", "--sort=-rss"], 5)
+    if rc == 0: add("Plus gros: " + ", ".join("%s %d Mo" % (l.split(None, 1)[1][:18], int(l.split()[0]) // 1024) for l in o.splitlines()[1:7] if l.split() and l.split()[0].isdigit()))
     sec("Pilotes reseau charges (lsmod) / التعريفات المحمّلة")
     rc, o = _run(["lsmod"], 5)
     mods = sorted({l.split()[0] for l in o.splitlines()[1:] if l.split() and NET_MODS.match(l.split()[0])}) if rc == 0 else []

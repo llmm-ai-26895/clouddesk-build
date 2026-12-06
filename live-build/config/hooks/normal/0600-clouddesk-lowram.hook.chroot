@@ -1,0 +1,8 @@
+#!/bin/sh
+# Switch off background services a live team-agent stick does not need (saves RAM and boot time). Everything is optional: a missing unit is ignored.
+# Kept: NetworkManager, lightdm, dbus, polkit, udisks2, upower, zramswap, the CloudDesk units, systemd-timesyncd/journald.
+set -u
+for u in bluetooth.service cron.service apt-daily.timer apt-daily-upgrade.timer man-db.timer e2scrub_all.timer logrotate.timer dpkg-db-backup.timer fstrim.timer motd-news.timer ModemManager.service avahi-daemon.service cups.service; do
+    systemctl disable "$u" >/dev/null 2>&1 || true
+done
+exit 0

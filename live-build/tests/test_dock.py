@@ -19,7 +19,7 @@ class Dock(unittest.TestCase):
         stub("wmctrl", 'case "$1" in -l) echo "0x01 0 host CloudDesk Live";; *) echo wmctrl "$@" >> %s;; esac' % log)
         stub("xprop", 'echo xprop "$@" >> %s' % log); stub("xfconf-query", 'echo xfconf "$@" >> %s' % log)
         stub("firefox-esr", 'echo fx "$@" >> %s' % log)
-        t = S.read_text().replace("/usr/local/bin/clouddesk-agent --ensure-server || exit 1", "true").replace('$HOME/.cache', str(d) + "/cache").replace("while :; do", "for _i in 1 2; do")
+        t = S.read_text().replace("/usr/local/bin/clouddesk-agent --ensure-server >/dev/null 2>&1 || true", "true").replace("/usr/local/bin/clouddesk-agent --ensure-server || exit 1", "true").replace('$HOME/.cache', str(d) + "/cache").replace("while :; do", "for _i in 1 2; do")
         sc = d / "dock.sh"; sc.write_text(t)
         env = dict(os.environ, PATH=str(d) + ":" + os.environ["PATH"], HOME=str(d))
         self.assertEqual(subprocess.run(["sh", str(sc)], env=env, timeout=20).returncode, 0)
@@ -28,4 +28,18 @@ class Dock(unittest.TestCase):
         self.assertIn("-e 0,1025,0,341,768", l); self.assertIn("_MOTIF_WM_HINTS", l); self.assertIn("add,above,skip_taskbar", l)
         self.assertEqual(l.count("fx --no-remote"), 2)                                          # relaunched after it exited
         self.assertIn("dock=1", l); css = (d / "cache/clouddesk-panel/chrome/userChrome.css").read_text(); self.assertIn("#nav-bar", css)
+    def test_close_button_keeps_panel_closed_until_next_login(self):
+        d = Path(tempfile.mkdtemp()); log = d / "log"
+        def stub(n, b): p = d / n; p.write_text("#!/bin/sh\n" + b + "\n"); p.chmod(0o755)
+        stub("xrandr", 'echo "   1366x768     60.00*+"'); stub("sleep", "exit 0"); stub("wmctrl", "exit 0"); stub("xprop", "exit 0"); stub("xfconf-query", "exit 0")
+        stub("firefox-esr", 'echo fx >> %s; touch "$HOME/.cache/clouddesk-panel/dismissed"' % log)   # the person pressed close
+        t = S.read_text().replace("/usr/local/bin/clouddesk-agent --ensure-server || exit 1", "true").replace("/usr/local/bin/clouddesk-agent --ensure-server >/dev/null 2>&1 || true", "true")
+        sc = d / "dock.sh"; sc.write_text(t); env = dict(os.environ, PATH=str(d) + ":" + os.environ["PATH"], HOME=str(d))
+        self.assertEqual(subprocess.run(["sh", str(sc)], env=env, timeout=20).returncode, 0)
+        self.assertEqual(log.read_text().count("fx"), 1)                                        # not relaunched
+        # next login: the flag is cleared and the panel comes back
+        self.assertTrue((d / ".cache/clouddesk-panel/dismissed").exists()); subprocess.run(["sh", str(sc)], env=env, timeout=20)
+        self.assertEqual(log.read_text().count("fx"), 2)
+        a = (R / "usr/local/lib/clouddesk/clouddesk_agent.py").read_text(); self.assertIn("clouddesk-panel", a.split('action=="stop_local_server"')[1][:300])
+        h = (R / "usr/local/lib/clouddesk/index.html").read_text(); self.assertIn('id="sm-close"', h); self.assertIn("dockonly", h)
 if __name__ == "__main__": unittest.main()

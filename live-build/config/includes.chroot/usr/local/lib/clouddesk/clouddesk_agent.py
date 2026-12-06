@@ -292,6 +292,9 @@ class Handler(BaseHTTPRequestHandler):
         if action=="stop_link":
             ok=request_link_stop(); self._send(200 if ok else 500,json.dumps({"ok":ok,"message":"Link stopped" if ok else "Could not stop link"}).encode()); return
         if action=="stop_local_server":
+            try:
+                fl=Path.home()/".cache"/"clouddesk-panel"/"dismissed"; fl.parent.mkdir(parents=True,exist_ok=True); fl.touch(mode=0o600)   # the docked panel stays closed until the next login
+            except OSError: pass
             self._send(200,b'{"ok":true,"message":"Local dashboard stopped"}')
             threading.Thread(target=self.server.shutdown,daemon=True).start(); return
         self._send(400,b'{"error":"action not allowed"}')

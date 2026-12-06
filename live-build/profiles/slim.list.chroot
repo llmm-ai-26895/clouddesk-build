@@ -60,3 +60,4 @@ openssh-client
 firmware-linux-free
 wmctrl
 x11-utils
+zram-tools

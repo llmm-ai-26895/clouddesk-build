@@ -3,9 +3,11 @@
 # Other windows keep clear of it (xfwm4 workspace margin), it has no title bar/close button, and it comes back if it is closed.
 # Everything is best effort: without wmctrl/xprop/xfconf-query the panel still opens as a normal window.
 URL="http://127.0.0.1:8765/?dock=1"
+PROFILE="$HOME/.cache/clouddesk-panel"; mkdir -p "$PROFILE/chrome"
+DISMISSED="$PROFILE/dismissed"
+rm -f "$DISMISSED"   # a new login brings the panel back
 /usr/local/bin/clouddesk-agent --ensure-server || exit 1
 FX=$(command -v firefox-esr || command -v firefox) || exit 1
-PROFILE="$HOME/.cache/clouddesk-panel"; mkdir -p "$PROFILE/chrome"
 cat > "$PROFILE/user.js" <<'JS'
 user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
 user_pref("browser.shell.checkDefaultBrowser", false);
@@ -14,6 +16,13 @@ user_pref("datareporting.policy.dataSubmissionEnabled", false);
 user_pref("browser.tabs.warnOnClose", false);
 user_pref("browser.sessionstore.resume_from_crash", false);
 user_pref("browser.aboutwelcome.enabled", false);
+user_pref("dom.ipc.processCount", 2);
+user_pref("browser.cache.memory.capacity", 32768);
+user_pref("browser.cache.disk.enable", false);
+user_pref("browser.sessionhistory.max_total_viewers", 0);
+user_pref("browser.tabs.unloadOnLowMemory", true);
+user_pref("extensions.pocket.enabled", false);
+user_pref("app.update.auto", false);
 JS
 cat > "$PROFILE/chrome/userChrome.css" <<'CSS'
 #nav-bar, #TabsToolbar, #toolbar-menubar, #PersonalToolbar, #titlebar { visibility: collapse !important; }
@@ -37,9 +46,12 @@ place() {
     done
 }
 while :; do
+    [ -e "$DISMISSED" ] && exit 0
+    /usr/local/bin/clouddesk-agent --ensure-server >/dev/null 2>&1 || true
     "$FX" --no-remote --profile "$PROFILE" --new-window "$URL" >/dev/null 2>&1 &
     PID=$!
     place
     wait "$PID"
+    [ -e "$DISMISSED" ] && exit 0   # the person pressed "close the panel": stay closed until the next login
     sleep 2
 done
