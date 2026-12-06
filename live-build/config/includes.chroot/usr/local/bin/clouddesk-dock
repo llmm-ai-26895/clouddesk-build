@@ -1,0 +1,45 @@
+#!/bin/sh
+# Docked status panel: the simple view in a narrow always-on-top window on the right quarter of the screen.
+# Other windows keep clear of it (xfwm4 workspace margin), it has no title bar/close button, and it comes back if it is closed.
+# Everything is best effort: without wmctrl/xprop/xfconf-query the panel still opens as a normal window.
+URL="http://127.0.0.1:8765/?dock=1"
+/usr/local/bin/clouddesk-agent --ensure-server || exit 1
+FX=$(command -v firefox-esr || command -v firefox) || exit 1
+PROFILE="$HOME/.cache/clouddesk-panel"; mkdir -p "$PROFILE/chrome"
+cat > "$PROFILE/user.js" <<'JS'
+user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("browser.tabs.warnOnClose", false);
+user_pref("browser.sessionstore.resume_from_crash", false);
+user_pref("browser.aboutwelcome.enabled", false);
+JS
+cat > "$PROFILE/chrome/userChrome.css" <<'CSS'
+#nav-bar, #TabsToolbar, #toolbar-menubar, #PersonalToolbar, #titlebar { visibility: collapse !important; }
+CSS
+size() { xrandr 2>/dev/null | awk '/\*/{split($1,a,"x"); print a[1], a[2]; exit}'; }
+place() {
+    set -- $(size); W=${1:-1024}; H=${2:-768}
+    PW=$((W / 4)); [ "$PW" -lt 340 ] && PW=340; [ "$PW" -gt 520 ] && PW=520
+    xfconf-query -c xfwm4 -p /general/margin_right -n -t int -s "$PW" 2>/dev/null || true
+    n=0
+    while [ $n -lt 60 ]; do
+        ID=$(wmctrl -l 2>/dev/null | awk '/CloudDesk/{print $1; exit}')
+        if [ -n "$ID" ]; then
+            xprop -id "$ID" -f _MOTIF_WM_HINTS 32c -set _MOTIF_WM_HINTS "0x2, 0x0, 0x0, 0x0, 0x0" 2>/dev/null || true
+            wmctrl -i -r "$ID" -b remove,maximized_vert,maximized_horz,fullscreen 2>/dev/null || true
+            wmctrl -i -r "$ID" -e "0,$((W - PW)),0,$PW,$H" 2>/dev/null || true
+            wmctrl -i -r "$ID" -b add,above,skip_taskbar,skip_pager,sticky 2>/dev/null || true
+            return 0
+        fi
+        n=$((n + 1)); sleep 1
+    done
+}
+while :; do
+    "$FX" --no-remote --profile "$PROFILE" --new-window "$URL" >/dev/null 2>&1 &
+    PID=$!
+    place
+    wait "$PID"
+    sleep 2
+done

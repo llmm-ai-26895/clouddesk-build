@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=CloudDesk status screen
-Exec=sh -c "sleep 4; exec /usr/local/bin/clouddesk-agent --open"
+Name=CloudDesk docked panel
+Exec=sh -c "sleep 4; exec /usr/local/bin/clouddesk-dock"
 Terminal=false
 X-GNOME-Autostart-Delay=3
 X-GNOME-Autostart-enabled=true

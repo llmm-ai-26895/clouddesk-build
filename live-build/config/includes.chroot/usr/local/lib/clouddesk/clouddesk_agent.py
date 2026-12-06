@@ -301,7 +301,7 @@ def server_is_running():
         with socket.create_connection((HOST,PORT),timeout=.25): return True
     except OSError: return False
 
-def open_dashboard():
+def open_dashboard(browser=True):
     if os.geteuid()==0: print("Refusing to run as root.",file=sys.stderr); return 2
     if not server_is_running():
         subprocess.Popen([sys.executable,str(Path(__file__).resolve()),"--serve"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
@@ -309,6 +309,7 @@ def open_dashboard():
             if server_is_running(): break
             time.sleep(.1)
     if not server_is_running(): print("Could not start local dashboard.",file=sys.stderr); return 1
+    if not browser: return 0
     b=find_browser()
     if not b: print("No browser found; open "+BASE_URL+" manually.",file=sys.stderr); return 1
     try: subprocess.Popen([b,BASE_URL] if b.endswith("xdg-open") else [b,"--new-window",BASE_URL],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
@@ -325,6 +326,6 @@ def serve():
 
 def main(argv=None):
     p=argparse.ArgumentParser(description="CloudDesk local demo dashboard")
-    g=p.add_mutually_exclusive_group(required=True); g.add_argument("--open",action="store_true"); g.add_argument("--serve",action="store_true")
-    a=p.parse_args(argv); return serve() if a.serve else open_dashboard()
+    g=p.add_mutually_exclusive_group(required=True); g.add_argument("--open",action="store_true"); g.add_argument("--serve",action="store_true"); g.add_argument("--ensure-server",action="store_true")
+    a=p.parse_args(argv); return serve() if a.serve else open_dashboard(browser=not a.ensure_server)
 if __name__=="__main__": raise SystemExit(main())
