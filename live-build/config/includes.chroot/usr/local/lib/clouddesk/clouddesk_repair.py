@@ -40,7 +40,7 @@ def msg(code, lang, extra=""):
 
 def run_playbook(lang="fr", fix=True) -> dict:
     steps, advice = [], []
-    def add(code, ok, extra="", fixed=False): steps.append({"code": code, "ok": ok, "fixed": fixed, "text": msg(code, lang, extra)})
+    def add(code, ok, extra="", fixed=False): steps.append({"code": code, "ok": ok, "fixed": fixed, "text": msg(code, lang, extra), "_x": extra})
     # 1 rfkill
     rc, o = _run(["/usr/sbin/rfkill", "list"])
     if "Hard blocked: yes" in o: add("hard", False)
@@ -89,5 +89,7 @@ def run_playbook(lang="fr", fix=True) -> dict:
                     if fix: _run(["sudo", "-n", "systemctl", "restart", "systemd-timesyncd"], 20)
                     add("time", False, str(yr))
                 else: add("ok", True)
+    for s_ in steps: s_["text_fr"], s_["text_ar"] = s_["_x"] and msg(s_["code"], "fr", s_["_x"]) or msg(s_["code"], "fr"), s_["_x"] and msg(s_["code"], "ar", s_["_x"]) or msg(s_["code"], "ar"); del s_["_x"]
     ok = any(s["code"] == "ok" or (s["fixed"] and s["code"] == "dns") for s in steps)
-    return {"ok": ok, "steps": steps, "text": "\n".join(("✓ " if s["ok"] else "✗ ") + s["text"] for s in steps) or msg("ok", lang)}
+    mk = lambda k, d: "\n".join(("✓ " if s["ok"] else "✗ ") + s[k] for s in steps) or msg("ok", d)
+    return {"ok": ok, "steps": steps, "text": mk("text", lang), "text_fr": mk("text_fr", "fr"), "text_ar": mk("text_ar", "ar")}

@@ -32,7 +32,7 @@ class T(unittest.TestCase):
         r, _ = self.go(self.base, net=False); self.assertEqual(r["steps"][-1]["code"], "noroute")
         r, _ = self.go({**self.base, "connection show": "Wired:eth0\n"}, dns=False); self.assertIn(r["steps"][-1]["code"], ("dnsfail", "dns"))
     def test_nm_restart_and_arabic(self):
-        r, c = self.go({**self.base, "is-active": "inactive"}, lang="ar"); self.assertEqual(r["steps"][0]["code"], "nmdown"); self.assertIn("NetworkManager", r["text"])
+        r, c = self.go({**self.base, "is-active": "inactive"}, lang="ar"); self.assertEqual(r["steps"][0]["code"], "nmdown"); self.assertIn("NetworkManager", r["text"]); self.assertIn("NetworkManager", r["text_fr"]); self.assertTrue(r["text_ar"])
     def test_nofix_mode_changes_nothing(self):
         run, calls = fake({**self.base, "rfkill list": "Soft blocked: yes", "is-active": "inactive"})
         with mock.patch.object(rp, "_run", run), mock.patch.object(rp, "_tcp", lambda *a, **k: True), mock.patch.object(rp, "_dns", lambda *a, **k: True):
