@@ -1,0 +1,18 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Fin de session / نهاية الجلسة</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font-family:sans-serif;margin:0;padding:1rem;background:#f8fafc;color:#111}main{max-width:34rem;margin:0 auto}h1{font-size:1.4rem}button{display:block;width:100%;font-size:1.15rem;padding:.9rem;margin:.6rem 0;border-radius:12px;border:2px solid #7c3aed;background:#fff;cursor:pointer}button.main{background:#7c3aed;color:#fff}button.red{border-color:#dc2626;color:#dc2626}small{display:block;font-size:.9rem;color:#444;margin:-.3rem 0 .8rem}#m{font-weight:bold;min-height:1.5rem}</style></head>
+<body><main><h1 id="q"></h1><p id="m" aria-live="polite"></p><div id="b"></div></main>
+<script>"use strict";const token="__CLOUDDESK_TOKEN__";const Q=new URLSearchParams(location.search);const kind=["halt","reboot","logout"].includes(Q.get("kind"))?Q.get("kind"):"halt";
+const NAME={halt:"Éteindre / إيقاف التشغيل",reboot:"Redémarrer / إعادة التشغيل",logout:"Fermer la session / إنهاء الجلسة"}[kind];
+const H={"Content-Type":"application/json","Authorization":"Bearer "+token};const post=b=>fetch("/api/end",{method:"POST",headers:H,body:JSON.stringify(Object.assign({kind},b))}).then(r=>r.json());
+const q=document.getElementById("q"),box=document.getElementById("b"),msg=document.getElementById("m");q.textContent=NAME;
+function btn(t,s,cls,fn){const b=document.createElement("button");b.textContent=t;if(cls)b.className=cls;b.onclick=fn;box.appendChild(b);if(s){const e=document.createElement("small");e.textContent=s;box.appendChild(e)}return b}
+function leave(){try{window.close()}catch(_){}msg.textContent="Annulé. Tu peux fermer cette fenêtre. / أُلغي. يمكنك إغلاق هذه النافذة."}
+async function done(r){msg.textContent=(r.msg_fr||"")+" / "+(r.msg_ar||"");if(r.ok){box.textContent="";if(!r.ending)msg.textContent+="  (Utilise le menu pour terminer / استخدم القائمة للإنهاء)"}}
+async function start(){box.textContent="";q.textContent=NAME;let s;try{s=await (await fetch("/api/end",{cache:"no-store"})).json()}catch(_){s={persist:false,targets:[]}}
+ if(s.persist){btn("Enregistrer le travail de l’équipe / حفظ العمل","Garde tout sur la clé USB (sauvegarde active). / يحفظ كل شيء على مفتاح USB.","main",async()=>done(await post({op:"save"})))}
+ else{msg.textContent="La sauvegarde USB est NON : tout sera perdu à l’arrêt. / الحفظ على USB غير مفعّل: سيضيع كل شيء عند الإيقاف.";
+  (s.targets||[]).forEach((t,i)=>btn("Copier le travail sur : "+t.name+" / نسخ العمل إلى: "+t.name,"Une copie est écrite sur ce disque. / تُكتب نسخة على هذا القرص.","main",async()=>done(await post({op:"save",target:i}))));
+  btn("Activer la sauvegarde d’abord / تفعيل الحفظ أولاً","Ouvre l’outil de sauvegarde USB, puis reviens ici. / يفتح أداة الحفظ على USB ثم عد إلى هنا.","",async()=>{try{await fetch("/api/action",{method:"POST",headers:H,body:JSON.stringify({action:"open_persistence"})});msg.textContent="Outil ouvert. Reviens ici ensuite. / فُتحت الأداة، ثم عد إلى هنا."}catch(_){msg.textContent="Impossible ici / غير ممكن هنا"}})}
+ btn("Tout effacer / مسح كل شيء",s.persist?"Efface le travail de l’équipe sur la clé. Impossible à annuler. / يمحو عمل الفريق من المفتاح. لا رجعة.":"Rien ne reste après l’arrêt (mémoire vive seulement). / لا يبقى شيء بعد الإيقاف (الذاكرة فقط).","red",()=>{box.textContent="";q.textContent="Tout effacer ? / مسح كل شيء؟";btn("Oui, effacer et continuer / نعم، امسح وتابع","","red",async()=>done(await post({op:"erase",confirm:true})));btn("Non, revenir / لا، رجوع","","",start)});
+ btn("Annuler / إلغاء","Ne rien faire. / عدم فعل شيء.","",async()=>{await post({op:"cancel"}).catch(()=>{});leave()})}
+start();</script></body></html>

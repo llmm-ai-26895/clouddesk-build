@@ -1,0 +1,24 @@
+#!/bin/sh
+# CloudDesk: before the session ends (shutdown, reboot, logout) show the plain FR/AR choice "save / erase / cancel".
+# Shadows /usr/bin/xfce4-session-logout (/usr/local/bin comes first in PATH). The real command is run by the panel server after the choice.
+# Best effort: if the panel or the browser is not available, or for suspend and other forms, the real command runs unchanged (never blocks the person).
+REAL=/usr/bin/xfce4-session-logout
+KIND=""
+for a in "$@"; do
+    case "$a" in
+        --halt) KIND=halt ;;
+        --reboot) KIND=reboot ;;
+        --logout) KIND=logout ;;
+        --suspend|--hibernate|--hybrid-sleep|--switch-user) exec "$REAL" "$@" ;;
+    esac
+done
+[ -n "$KIND" ] || exec "$REAL" "$@"
+FX=$(command -v firefox-esr || command -v firefox) || exec "$REAL" "$@"
+/usr/local/bin/clouddesk-agent --ensure-server >/dev/null 2>&1 || exec "$REAL" "$@"
+PROFILE="$HOME/.cache/clouddesk-panel"
+if [ -d "$PROFILE" ]; then
+    "$FX" --profile "$PROFILE" --new-window "http://127.0.0.1:8765/end.html?kind=$KIND" >/dev/null 2>&1 &
+else
+    "$FX" --new-window "http://127.0.0.1:8765/end.html?kind=$KIND" >/dev/null 2>&1 &
+fi
+exit 0

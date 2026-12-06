@@ -238,6 +238,12 @@ class Handler(BaseHTTPRequestHandler):
             try: html=UI_PATH.read_text(encoding="utf-8")
             except OSError: self._send(500,b'{"error":"dashboard file missing"}'); return
             self._send(200,html.replace("__CLOUDDESK_TOKEN__",self.server.csrf_token).encode(),"text/html; charset=utf-8"); return
+        if path=="/end.html":
+            try: html=UI_PATH.with_name("end.html").read_text(encoding="utf-8")
+            except OSError: self._send(500,b'{"error":"page missing"}'); return
+            self._send(200,html.replace("__CLOUDDESK_TOKEN__",self.server.csrf_token).encode(),"text/html; charset=utf-8"); return
+        if path=="/api/end":
+            import clouddesk_session_end as se; self._send(200,json.dumps(se.state(),ensure_ascii=False).encode()); return
         if path=="/api/chat": self._send(200,json.dumps(chat_log()).encode()); return
         if path=="/api/activity":
             import clouddesk_admin_core as core; self._send(200,json.dumps(core.activity_list(20),ensure_ascii=False).encode()); return
@@ -264,6 +270,9 @@ class Handler(BaseHTTPRequestHandler):
         if pth=="/api/autonomy" and isinstance(payload,dict) and set(payload)=={"autonomy"} and payload["autonomy"] in ("on","off"):
             import clouddesk_autonomy as au
             (au.set_on if payload["autonomy"]=="on" else au.set_off)(); self._send(200,json.dumps(au.status()).encode()); return
+        if pth=="/api/end":
+            import clouddesk_session_end as se
+            code,obj=se.handle(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/persist" and isinstance(payload,dict):
             if payload.get("op")=="plan": self._send(200,json.dumps(persist_plan(),ensure_ascii=False).encode()); return
             if payload.get("op")=="apply" and isinstance(payload.get("disk"),str) and re.fullmatch(r"/dev/[a-z0-9]+",payload["disk"]):

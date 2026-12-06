@@ -21,6 +21,8 @@ while :; do
         case "$c" in greeter) HAS_GREETER=1 ;; user) HAS_USER=1 ;; esac
     done
     [ "$HAS_GREETER" = 1 ] && [ "$HAS_USER" = 0 ] || continue
+    # a shutdown or reboot chosen on purpose (marker written by the panel server less than 3 minutes ago): do not fight it
+    [ -e /tmp/clouddesk-ending ] && [ $(( $(date +%s) - $(stat -c %Y /tmp/clouddesk-ending 2>/dev/null || echo 0) )) -lt 180 ] && continue
     NOW=$(date +%s); : >> "$STAMPS"
     RECENT=$(awk -v n="$NOW" 'n-$1<600' "$STAMPS" | wc -l)
     if [ "$RECENT" -lt 3 ]; then

@@ -23,6 +23,7 @@ user_pref("browser.sessionhistory.max_total_viewers", 0);
 user_pref("browser.tabs.unloadOnLowMemory", true);
 user_pref("extensions.pocket.enabled", false);
 user_pref("app.update.auto", false);
+user_pref("dom.allow_scripts_to_close_windows", true);
 JS
 cat > "$PROFILE/chrome/userChrome.css" <<'CSS'
 #nav-bar, #TabsToolbar, #toolbar-menubar, #PersonalToolbar, #titlebar { visibility: collapse !important; }
