@@ -1,26 +1,117 @@
 #!/bin/sh
-# CloudDesk: create the "persistence" partition on the USB stick you booted from (so /home survives reboots).
-# It touches ONLY the disk that holds the live medium, uses only its FREE space, never deletes a partition,
-# and asks you to type the device name to confirm. Run as root:  sudo clouddesk-persistence
+# CloudDesk: make /home survive reboots on the USB stick you booted from. Run as root:  sudo clouddesk-persistence [--size-mb N]
+# Two methods, chosen automatically (both are the ones documented in live-boot(7): a filesystem labelled "persistence",
+# or an image file named "persistence", each holding persistence.conf):
+#  A) PARTITION: there is >= 512 MiB of free space after the last partition (typical after writing the ISO in DD mode
+#     to a bigger stick): one new ext4 partition labelled persistence is added in that space. Nothing is deleted or resized.
+#  B) FILE: no free space but the live medium is FAT32/exFAT (typical Rufus "ISO mode" stick): an ext4 image file named
+#     "persistence" is created in the root of that medium (default 2048 MB, at most free space minus 64 MB, below 4 GB).
+# It touches ONLY the disk that holds the live medium, never deletes or resizes anything, never writes a partition table,
+# and asks you to type the device name to confirm. Test hook: CLOUDDESK_PERSIST_DRYRUN=1 CLOUDDESK_PERSIST_DISK=<image>
+# CLOUDDESK_PERSIST_MED=<name> CLOUDDESK_PERSIST_FSTYPE=<fs> prints the plan only and writes nothing.
 set -eu
-[ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
-MED=$(findmnt -no SOURCE /run/live/medium 2>/dev/null || true)
-[ -n "$MED" ] || { echo "Not running from a live medium (no /run/live/medium). Nothing done." >&2; exit 1; }
-DISK=/dev/$(lsblk -no PKNAME "$MED" | head -n1)
-[ -b "$DISK" ] || { echo "Cannot find the disk of $MED. Nothing done." >&2; exit 1; }
-if lsblk -no LABEL "$DISK" | grep -qx persistence; then echo "A partition labelled persistence already exists on $DISK. Nothing done."; exit 0; fi
-echo "Live medium: $MED on disk $DISK"; lsblk "$DISK"
-echo; echo "Free space on $DISK:"; parted -s "$DISK" unit GB print free | tail -n 4
-echo; echo "This will add ONE new partition in the free space of $DISK, labelled persistence (ext4)."
-echo "No existing partition is deleted. Other disks are never touched."
+SIZE_MB=2048
+while [ $# -gt 0 ]; do case "$1" in --size-mb) SIZE_MB=${2:?}; shift 2 ;; *) echo "Usage: sudo clouddesk-persistence [--size-mb N]" >&2; exit 2 ;; esac; done
+case "$SIZE_MB" in ''|*[!0-9]*) echo "--size-mb needs a number." >&2; exit 2 ;; esac
+[ "$SIZE_MB" -ge 128 ] && [ "$SIZE_MB" -le 4000 ] || { echo "--size-mb must be 128 to 4000." >&2; exit 2; }
+DRY=${CLOUDDESK_PERSIST_DRYRUN:-0}
+if [ "$DRY" != 1 ]; then [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }; fi
+die() { echo "$*" >&2; exit 1; }
+if [ "$DRY" = 1 ]; then
+  MED=${CLOUDDESK_PERSIST_MED:-test}; DISK=${CLOUDDESK_PERSIST_DISK:?}; MEDFS=${CLOUDDESK_PERSIST_FSTYPE:-iso9660}; MEDDIR=${CLOUDDESK_PERSIST_MEDDIR:-/run/live/medium}
+else
+  MEDDIR=/run/live/medium
+  MED=$(findmnt -no SOURCE "$MEDDIR" 2>/dev/null || true)
+  [ -n "$MED" ] || die "Not running from a live medium (no $MEDDIR). Nothing done."
+  PK=$(lsblk -no PKNAME "$MED" 2>/dev/null | head -n1)
+  [ -n "$PK" ] || die "Cannot find the disk of $MED. Nothing done."
+  DISK=/dev/$PK; [ -b "$DISK" ] || die "Cannot find the disk of $MED. Nothing done."
+  MEDFS=$(findmnt -no FSTYPE "$MEDDIR" 2>/dev/null || true)
+fi
+# already done?
+if [ "$DRY" != 1 ]; then
+  if lsblk -no LABEL "$DISK" | grep -qx persistence; then echo "A partition labelled persistence already exists on $DISK. Nothing done."; exit 0; fi
+  if [ -e "$MEDDIR/persistence" ]; then echo "A persistence file already exists on the live medium. Nothing done."; exit 0; fi
+fi
+# --- layout: read with sfdisk (works for MBR, GPT and hybrid ISO layouts; parted prints "unknown" on those)
+JSON=$(sfdisk -J "$DISK" 2>/dev/null || true)
+PY=$(command -v python3 || true); [ -n "$PY" ] || die "python3 is needed to read the partition table. Nothing done."
+PLAN=$(printf '%s' "$JSON" | "$PY" -c '
+import sys, json, os
+raw = sys.stdin.read().strip()
+if not raw:
+    print("NOTABLE"); sys.exit(0)
+t = json.loads(raw)["partitiontable"]
+ps = t.get("partitions", [])
+label = t.get("label", "")
+sec = int(t.get("sectorsize", 512))
+disk = sys.argv[1]
+try:
+    import subprocess
+    size_s = int(subprocess.check_output(["blockdev", "--getsz", disk], stderr=subprocess.DEVNULL).split()[0])
+except Exception:
+    size_s = os.path.getsize(disk) // 512
+size_s = size_s * 512 // sec
+last = max([p["start"] + p["size"] for p in ps] or [int(t.get("firstlba", 2048))])
+if label == "gpt":
+    end = int(t.get("lastlba", size_s - 34))
+else:
+    end = size_s - 1
+start = -(-last // 2048) * 2048
+free_mib = max(0, (end - start + 1) * sec // 1048576)
+prim = sum(1 for p in ps)
+print("TABLE", label, sec, start, end, free_mib, prim)
+' "$DISK" 2>/dev/null || echo BAD)
+echo "Live medium: $MED on disk $DISK (filesystem: ${MEDFS:-unknown})"
+[ "$DRY" = 1 ] || lsblk "$DISK"
+METHOD=""
+case "$PLAN" in
+  TABLE*)
+    set -- $PLAN; LABEL=$2; SEC=$3; START=$4; END=$5; FREE=$6; NP=$7
+    echo "Partition table: ${LABEL:-?}, $NP partition(s), free space after the last one: $FREE MiB"
+    if [ "$FREE" -ge 512 ]; then
+      if [ "$LABEL" = dos ] && [ "$NP" -ge 4 ]; then echo "The MBR table already has 4 primary partitions: a partition cannot be added."
+      else METHOD=partition; fi
+    else echo "Not enough free space after the last partition ($FREE MiB, need 512)."; fi ;;
+  NOTABLE) echo "No readable partition table on $DISK, so no partition will be created (this tool never writes a partition table)." ;;
+  *) echo "The partition table of $DISK could not be read." ;;
+esac
+if [ -z "$METHOD" ]; then
+  case "$MEDFS" in
+    vfat|fat|msdos|exfat) METHOD=file ;;
+    *) die "No safe method here (live medium filesystem: ${MEDFS:-unknown}). Nothing done. Write the stick with a larger size/DD mode, or use a FAT32 stick (Rufus ISO mode)." ;;
+  esac
+fi
+if [ "$METHOD" = partition ]; then
+  echo; echo "Plan: add ONE partition from sector $START to $END ($FREE MiB), ext4, label persistence, with /home persistence."
+  echo "No existing partition is deleted or resized. Other disks are never touched."
+else
+  AVAIL=0
+  if [ "$DRY" = 1 ]; then AVAIL=${CLOUDDESK_PERSIST_FREE_MB:-4000}; else AVAIL=$(df -Pm "$MEDDIR" | awk 'NR==2{print $4}'); fi
+  MAXMB=$((AVAIL - 64)); [ "$MAXMB" -gt 4000 ] && MAXMB=4000
+  [ "$MAXMB" -ge 128 ] || die "The live medium has only $AVAIL MB free: not enough for a persistence file. Nothing done."
+  [ "$SIZE_MB" -le "$MAXMB" ] || { echo "Only $AVAIL MB free: file size reduced from $SIZE_MB to $MAXMB MB."; SIZE_MB=$MAXMB; }
+  echo; echo "Plan: create the file $MEDDIR/persistence ($SIZE_MB MB, ext4 inside, label persistence, /home persistence) on the live medium."
+  echo "Nothing existing is changed. Other disks are never touched."
+fi
+if [ "$DRY" = 1 ]; then echo "PLAN method=$METHOD start=${START:-} end=${END:-} free_mib=${FREE:-} size_mb=${SIZE_MB}"; exit 0; fi
 printf "To continue type the disk name exactly (%s): " "$DISK"; read -r ANS
 [ "$ANS" = "$DISK" ] || { echo "Cancelled."; exit 1; }
-START=$(parted -s -m "$DISK" unit s print free | awk -F: '$5=="free"{s=$2;e=$3} END{print s":"e}')
-FS=${START%%:*}; FE=${START##*:}
-[ -n "$FS" ] && [ "$FS" != ":" ] || { echo "No free space found on $DISK. Nothing done." >&2; exit 1; }
-parted -s "$DISK" mkpart primary ext4 "$FS" "$FE"
-partprobe "$DISK"; sleep 2
-NEW=$(lsblk -lnpo NAME,TYPE "$DISK" | awk '$2=="part"{p=$1} END{print p}')
-mkfs.ext4 -F -L persistence "$NEW"
-M=$(mktemp -d); mount "$NEW" "$M"; echo "/home union" > "$M/persistence.conf"; umount "$M"; rmdir "$M"
-echo "Done: $NEW labelled persistence with /home union. Reboot from the stick: your files in /home are kept."
+CONF=$(mktemp -d); echo "/home union" > "$CONF/persistence.conf"
+trap 'rm -rf "$CONF"' EXIT
+if [ "$METHOD" = partition ]; then
+  echo "$START,,L" | sfdisk --append --quiet "$DISK" || die "sfdisk could not add the partition. Nothing was formatted."
+  partprobe "$DISK" 2>/dev/null || true; udevadm settle 2>/dev/null || true; sleep 2
+  NEW=$(lsblk -lnpo NAME,START,TYPE "$DISK" | awk -v s="$START" '$3=="part" && $2==s {print $1}' | head -n1)
+  [ -b "${NEW:-/nonexistent}" ] || die "The new partition did not appear. It was added to the table but not formatted; reboot and run this again."
+  mkfs.ext4 -F -q -L persistence -d "$CONF" "$NEW" || die "mkfs failed on $NEW."
+  echo "Done: $NEW labelled persistence with /home union. Reboot from the stick (menu entry with persistence): files in /home are kept."
+else
+  mount -o remount,rw "$MEDDIR" 2>/dev/null || die "Cannot make the live medium writable. Nothing done."
+  IMG="$MEDDIR/persistence"
+  echo "Creating $IMG ($SIZE_MB MB), this can take a few minutes on a slow stick..."
+  if ! dd if=/dev/zero of="$IMG" bs=1M count="$SIZE_MB" conv=fsync status=none; then rm -f "$IMG"; die "Could not write the file. Removed."; fi
+  if ! mkfs.ext4 -F -q -L persistence -d "$CONF" "$IMG"; then rm -f "$IMG"; die "mkfs failed. File removed."; fi
+  sync; mount -o remount,ro "$MEDDIR" 2>/dev/null || true
+  echo "Done: $IMG ($SIZE_MB MB) holds /home union. Reboot from the stick (menu entry with persistence): files in /home are kept."
+fi

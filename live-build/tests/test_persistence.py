@@ -1,0 +1,37 @@
+import os, shutil, subprocess, tempfile, unittest
+from pathlib import Path
+SCRIPT = Path(__file__).resolve().parents[1] / "config/includes.chroot/usr/local/bin/clouddesk-persistence"
+ENV = dict(os.environ, PATH=os.environ.get("PATH", "") + ":/usr/sbin:/sbin")
+HAVE = all(shutil.which(x, path=ENV["PATH"]) for x in ("sfdisk", "truncate", "blockdev"))
+
+@unittest.skipUnless(HAVE, "sfdisk not available")
+class PersistencePlanTests(unittest.TestCase):
+    def plan(self, spec, fstype, free_mb=None):
+        with tempfile.TemporaryDirectory() as d:
+            img = Path(d) / "d.img"
+            subprocess.run(["truncate", "-s", "6G", str(img)], check=True)
+            if spec: subprocess.run(["sfdisk", "-q", str(img)], input=spec, text=True, check=True, env=ENV, capture_output=True)
+            env = dict(ENV, CLOUDDESK_PERSIST_DRYRUN="1", CLOUDDESK_PERSIST_DISK=str(img), CLOUDDESK_PERSIST_FSTYPE=fstype)
+            if free_mb: env["CLOUDDESK_PERSIST_FREE_MB"] = str(free_mb)
+            r = subprocess.run(["sh", str(SCRIPT)], env=env, text=True, capture_output=True)
+            return r.returncode, r.stdout + r.stderr
+    def test_free_space_after_hybrid_layout_makes_partition_aligned_after_last(self):
+        rc, out = self.plan("label: dos\n64,3648448,0,*\n3648512,6656,ef\n", "iso9660")
+        self.assertEqual(rc, 0); self.assertIn("PLAN method=partition start=3655680 ", out)
+    def test_rufus_full_fat32_uses_image_file(self):
+        rc, out = self.plan(",,c,*\n", "vfat")
+        self.assertEqual(rc, 0); self.assertIn("PLAN method=file", out)
+    def test_gpt_free_space(self):
+        rc, out = self.plan("label: gpt\n,2G,U\n,1G,L\n", "vfat")
+        self.assertEqual(rc, 0); self.assertIn("method=partition", out)
+    def test_four_primaries_on_iso_refuses(self):
+        rc, out = self.plan("label: dos\n,500M,83\n,500M,83\n,500M,83\n,500M,83\n", "iso9660")
+        self.assertNotEqual(rc, 0); self.assertIn("Nothing done", out)
+    def test_no_table_never_creates_one(self):
+        rc, out = self.plan(None, "iso9660")
+        self.assertNotEqual(rc, 0); self.assertNotIn("PLAN", out)
+    def test_script_never_writes_a_partition_table_or_deletes(self):
+        s = SCRIPT.read_text()
+        for bad in ("mklabel", "mktable", "sfdisk --delete", "wipefs", "rm -rf /", "parted -s \"$DISK\" rm"):
+            self.assertNotIn(bad, s)
+if __name__ == "__main__": unittest.main()
