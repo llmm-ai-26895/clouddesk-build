@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: Image profile (lean omits Firefox ESR)
+        description: Image profile (both include Firefox ESR; lean has fewer extras)
         required: true
         default: lean
         type: choice
@@ -24,15 +24,17 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-      - name: Install Debian live-build dependencies
+      - name: Build ISO in a Debian trixie container (does not flash a drive)
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y \
-            live-build debootstrap debian-archive-keyring xorriso squashfs-tools \
-            grub-pc-bin grub-efi-amd64-bin isolinux syslinux-common \
-            syslinux-utils dosfstools mtools rsync ca-certificates
-      - name: Build ISO (does not flash a drive)
-        run: sudo env PROFILE="${{ inputs.profile }}" sh ./live-build/build-iso.sh
+          # The Ubuntu runner ships live-build 3.0 (wrong syslinux paths, no trixie support), so build in Debian trixie.
+          # Inside Debian the legacy workarounds are dropped: security repo (trixie-security) and firmware detection stay on.
+          sed -i 's/ --security false//; s/ --firmware-chroot false//' live-build/build-iso.sh
+          grep -n 'lb config' live-build/build-iso.sh | cut -c1-220
+          docker run --rm --privileged -e PROFILE="${{ inputs.profile }}" -v "$PWD":/src -w /src debian:trixie bash -euxc '
+            apt-get update
+            apt-get install -y --no-install-recommends live-build debootstrap xorriso squashfs-tools grub-pc-bin grub-efi-amd64-bin isolinux syslinux syslinux-common syslinux-utils dosfstools mtools rsync ca-certificates debian-archive-keyring
+            sh ./live-build/build-iso.sh
+          '
       - name: Check checksum and inspect boot catalog
         shell: bash
         run: |
