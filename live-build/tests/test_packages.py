@@ -1,7 +1,7 @@
 import unittest, subprocess
 from pathlib import Path
 B = Path(__file__).resolve().parents[1]
-ADD = "curl jq zip unzip rsync iputils-ping traceroute ethtool mtr-tiny bind9-dnsutils smartmontools htop bubblewrap openssh-client".split()
+ADD = "curl jq zip unzip rsync iputils-ping traceroute ethtool mtr-tiny bind9-dnsutils smartmontools htop bubblewrap openssh-client firmware-linux-free".split()
 class T(unittest.TestCase):
     def test_tools_added_to_every_profile_once(self):
         for f in ("slim", "lean", "standard"):
