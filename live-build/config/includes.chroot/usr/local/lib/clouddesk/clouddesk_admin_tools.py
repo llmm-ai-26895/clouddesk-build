@@ -12,10 +12,14 @@ CONF = core.Confirmations(); REVERT = core.AutoRevert()
 REVERT_SECONDS = int(os.environ.get("CLOUDDESK_REVERT_SECONDS", "90"))
 
 def system_status() -> str:
-    """Kernel, uptime, memory, disk, upgradable-package count. Read only."""
-    up = run(["uptime", "-p"], 10); df = run(["df", "-h", "/"], 10)
-    n = run(["bash", "-c", "apt list --upgradable 2>/dev/null | tail -n +2 | wc -l"], 60)
-    return json.dumps({"uptime": up.get("stdout", "").strip(), "disk": df.get("stdout", ""), "upgradable": n.get("stdout", "").strip()})
+    """Kernel, uptime, memory, disk. Read only and fast (no apt: use apt_upgrade's preview for updates)."""
+    up = run(["uptime", "-p"], 10); df = run(["df", "-h", "/"], 10); un = run(["uname", "-r"], 5)
+    mem = ""
+    try:
+        m = {l.split(":")[0]: int(l.split()[1]) for l in open("/proc/meminfo") if l.split()[1:2] and l.split()[1].isdigit()}
+        mem = f"{(m.get('MemTotal', 0) - m.get('MemAvailable', 0)) // 1024} MB used of {m.get('MemTotal', 0) // 1024} MB"
+    except (OSError, ValueError, IndexError): pass
+    return json.dumps({"kernel": un.get("stdout", "").strip(), "uptime": up.get("stdout", "").strip(), "memory": mem, "disk": df.get("stdout", "")})
 
 def network_status() -> str:
     """Interfaces and NetworkManager connections (no Wi-Fi passwords). Read only."""

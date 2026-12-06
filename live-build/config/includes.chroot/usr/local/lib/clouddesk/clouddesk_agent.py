@@ -156,7 +156,7 @@ def open_dashboard():
     if os.geteuid()==0: print("Refusing to run as root.",file=sys.stderr); return 2
     if not server_is_running():
         subprocess.Popen([sys.executable,str(Path(__file__).resolve()),"--serve"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
-        for _ in range(30):
+        for _ in range(300):   # slow boots: wait up to 30 s for the local dashboard
             if server_is_running(): break
             time.sleep(.1)
     if not server_is_running(): print("Could not start local dashboard.",file=sys.stderr); return 1

@@ -71,7 +71,7 @@ class Link:
     def _http(self, method, path, body=None, timeout=40):
         data = json.dumps(body).encode() if body is not None else None
         r = urllib.request.Request(self.relay + path, data=data, method=method,
-              headers={"Authorization": "Bearer " + self.id["secret"], "Content-Type": "application/json"})
+              headers={"Authorization": "Bearer " + self.id["secret"], "Content-Type": "application/json", "User-Agent": "clouddesk-link/1.0"})   # Cloudflare answers 403 to the default Python-urllib UA
         with urllib.request.urlopen(r, timeout=timeout) as x: return x.status, (x.read() or b"")
     def register(self):
         code = f"{secrets.randbelow(10**6):06d}"
