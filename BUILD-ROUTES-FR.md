@@ -1,3 +1,5 @@
+> État du 6 décembre 2026 : la route GitHub Actions a été exécutée avec succès (conteneur debian:trixie); les passages ci-dessous « non exécuté » sont historiques. Voir README.md.
+
 # Routes de construction — reprise v7.2 (6 décembre 2026)
 
 ## GitHub Actions : workflow manuel préparé, non exécuté

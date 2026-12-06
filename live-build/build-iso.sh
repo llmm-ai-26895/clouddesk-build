@@ -25,13 +25,12 @@ chmod +x "$WORK"/config/includes.chroot/usr/local/lib/clouddesk/clouddesk_*.py 2
 UW="$WORK/config/includes.chroot/etc/systemd/user/default.target.wants"
 if [ -f "$WORK/config/includes.chroot/etc/systemd/user/clouddesk-link.service" ]; then mkdir -p "$UW"; rm -f "$UW/clouddesk-link.service"; ln -s ../clouddesk-link.service "$UW/clouddesk-link.service"; fi
 cd "$WORK"
-# Flags below were needed on a stock Ubuntu runner (observed CI failures, 6 Dec 2026):
-#  --mode debian + deb.debian.org mirrors (Ubuntu host defaults to Ubuntu mirrors);
-#  --security false (legacy "trixie/updates" suite returns 404);
-#  --firmware-chroot false (Contents-amd64.gz 404; firmware-* packages come from the package lists).
-#  --initsystem systemd (host live-build defaulted to sysvinit: live-config-sysvinit conflicts with systemd-sysv in the chroot).
+# Build target: a Debian trixie host/container (CI uses debian:trixie), where security repo and firmware detection work.
+# On a stock Ubuntu host set LEGACY_HOST_FLAGS="--security false --firmware-chroot false"
+# (legacy "trixie/updates" suite and Contents-amd64.gz return 404 there; firmware-* come from the package lists).
+LEGACY_HOST_FLAGS=${LEGACY_HOST_FLAGS:-}
 DEB_MIRROR=${DEB_MIRROR:-http://deb.debian.org/debian/}
-lb config --mode debian --mirror-bootstrap "$DEB_MIRROR" --mirror-chroot "$DEB_MIRROR" --mirror-binary "$DEB_MIRROR" --security false --firmware-chroot false --initsystem systemd --distribution trixie --architectures amd64 --archive-areas "main contrib non-free non-free-firmware" --bootappend-live "boot=live components persistence quiet username=user hostname=clouddesk locales=${CLOUDDESK_LOCALE:-fr_CA.UTF-8} keyboard-layouts=${CLOUDDESK_KEYMAPS:-us,ca,fr,ara} keyboard-options=grp:alt_shift_toggle"
+lb config --mode debian --mirror-bootstrap "$DEB_MIRROR" --mirror-chroot "$DEB_MIRROR" --mirror-binary "$DEB_MIRROR" $LEGACY_HOST_FLAGS --initsystem systemd --distribution trixie --architectures amd64 --archive-areas "main contrib non-free non-free-firmware" --bootappend-live "boot=live components persistence quiet username=user hostname=clouddesk locales=${CLOUDDESK_LOCALE:-fr_CA.UTF-8} keyboard-layouts=${CLOUDDESK_KEYMAPS:-us,ca,fr,ara} keyboard-options=grp:alt_shift_toggle"
 lb build
 # post-build proof inside the chroot (printed in the CI log)
 echo "== chroot check"; ls -l chroot/etc/systemd/user/default.target.wants/ chroot/usr/local/bin/clouddesk-link chroot/usr/local/bin/clouddesk-agent chroot/usr/local/lib/clouddesk/ 2>&1 | head -30

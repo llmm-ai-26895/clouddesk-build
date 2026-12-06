@@ -1,4 +1,16 @@
-# CloudDesk Live v7.6 — source, aperçu autonome, tests et serveur MCP local facultatif
+# CloudDesk Live v7.7-dev — source, tests, workflow de build (état du 6 décembre 2026)
+
+## État actuel
+
+- Des ISO `lean` ont été construites par GitHub Actions (conteneur `debian:trixie`, workflow manuel) : voir les releases du dépôt `clouddesk-build` (`v7.6-lean-run9`, `v7.7-dev-run10`). Elles ne sont pas démarrées sur matériel réel; seules les vérifications CI (somme SHA-256, menus fr_CA/ar_SA, unité de lien activée, bits d'exécution) sont prouvées.
+- Profils : `lean` = bureau XFCE, français/arabe, Wi-Fi, Firefox ESR, outils disque de base; `standard` = `lean` + gparted, gnome-disk-utility, file-roller, mousepad, terminal et capture d'écran XFCE.
+- Le script `live-build/build-iso.sh` est utilisé tel quel par la CI; sur un hôte Ubuntu, définir `LEGACY_HOST_FLAGS="--security false --firmware-chroot false"`.
+- La CI exécute `verify-source.sh` (tests unitaires, syntaxe Python et shell) avant le build.
+- Lien distant : clés Ed25519 (le relais signe, le laptop épingle la clé publique dans `/etc/clouddesk/relay-pubkey`; vide = lien désactivé), console locale et chat, persistance USB optionnelle (`PERSISTENCE.md`). Prototype, non testé en démarrage réel.
+
+## Historique (versions précédentes, conservé pour mémoire)
+
+### Ancien en-tête : v7.6 — source, aperçu autonome, tests et serveur MCP local facultatif
 
 ## Résultat actuel
 
@@ -15,7 +27,7 @@ Le profil lean contient maintenant `firefox-esr`, appelé par le lanceur du tabl
 
 ## Tests de source
 
-La commande `./verify-source.sh` a réussi sur cette version : 38 tests unitaires, syntaxe Python et shell. Le workflow GitHub Actions de v7.2.1 se déclenche uniquement à la demande, garde l’artefact 1 jour, limite le job à 180 minutes et utilise un manifeste SHA-256 portable. Le workflow n’a pas été lancé. Ces contrôles de source ne compilent pas l’image, ne la démarrent pas dans une VM et ne testent pas le Wi-Fi matériel.
+La commande `./verify-source.sh` a réussi sur cette version : 44 tests unitaires, syntaxe Python et shell. Le workflow GitHub Actions de v7.2.1 se déclenche uniquement à la demande, garde l’artefact 1 jour, limite le job à 180 minutes et utilise un manifeste SHA-256 portable. Le workflow n’a pas été lancé. Ces contrôles de source ne compilent pas l’image, ne la démarrent pas dans une VM et ne testent pas le Wi-Fi matériel.
 
 ## Route CI préparée, non exécutée
 

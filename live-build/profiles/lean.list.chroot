@@ -21,6 +21,7 @@ firmware-misc-nonfree
 iw
 task-arabic-desktop
 fonts-noto-core
+python3-cryptography
 parted
 e2fsprogs
 fdisk

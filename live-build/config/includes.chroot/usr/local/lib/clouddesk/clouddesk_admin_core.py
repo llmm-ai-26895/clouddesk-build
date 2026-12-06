@@ -2,7 +2,7 @@
 """Pure logic for the opt-in admin MCP: audit, validation, confirmation nonces, auto-revert.
 No MCP SDK import, so it is unit-testable. Commands run through an injectable runner."""
 from __future__ import annotations
-import hmac, json, os, re, secrets, shutil, subprocess, threading, time
+import contextvars, hmac, json, os, re, secrets, shutil, subprocess, threading, time
 from pathlib import Path
 from typing import Callable
 
@@ -14,10 +14,12 @@ CONN_RE = re.compile(r"[A-Za-z0-9 _.\-]{1,60}")
 SERVICES = {"NetworkManager", "ssh", "cloudflared", "clouddesk-agent"}
 NETWORK_ACTIONS = {"up", "down"}
 
+SOURCE = contextvars.ContextVar('clouddesk_source', default='relay')
+
 def audit(event: str, **fields) -> None:
     """Append one JSON line to the audit file and mirror it to journald when `logger` exists."""
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
-    rec = {"t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "event": event, **fields}
+    rec = {"t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "event": event, "source": SOURCE.get(), **fields}
     line = json.dumps(rec, ensure_ascii=False)
     fd = os.open(STATE / "admin-audit.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(fd, "a", encoding="utf-8") as f: f.write(line + "\n")

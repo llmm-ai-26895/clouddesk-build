@@ -21,7 +21,16 @@ firmware-misc-nonfree
 iw
 task-arabic-desktop
 fonts-noto-core
+python3-cryptography
 parted
 e2fsprogs
 fdisk
 util-linux
+
+# standard profile extras (not in lean)
+gparted
+gnome-disk-utility
+file-roller
+mousepad
+xfce4-terminal
+xfce4-screenshooter

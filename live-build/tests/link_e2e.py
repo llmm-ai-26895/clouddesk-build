@@ -6,7 +6,8 @@ def post(path,obj):
     r=urllib.request.Request(B+path,data=json.dumps(obj).encode(),method="POST"); return json.loads(urllib.request.urlopen(r).read() or b"{}")
 def get(path): return json.loads(urllib.request.urlopen(B+path).read() or b"{}")
 relay=subprocess.Popen([sys.executable,os.path.join(HERE,"mock_relay.py"),str(P)]); time.sleep(1)
-link=subprocess.Popen([sys.executable,os.path.join(C,"clouddesk_link.py"),"--relay",B,"--wait","3"]); 
+time.sleep(0.5); pub=get("/owner/pubkey")["pubkey"]
+link=subprocess.Popen([sys.executable,os.path.join(C,"clouddesk_link.py"),"--relay",B,"--pubkey",pub,"--wait","3"])
 try:
     for _ in range(20):
         m=get("/owner/machines")

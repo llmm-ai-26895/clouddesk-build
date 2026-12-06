@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: Image profile (both include Firefox ESR; lean has fewer extras)
+        description: Image profile (lean = core desktop, standard = lean plus extra tools)
         required: true
         default: lean
         type: choice
@@ -24,11 +24,14 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+      - name: Verify source (unit tests, syntax)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-cryptography
+          sh ./verify-source.sh
       - name: Build ISO in a Debian trixie container (does not flash a drive)
         run: |
           # The Ubuntu runner ships live-build 3.0 (wrong syslinux paths, no trixie support), so build in Debian trixie.
-          # Inside Debian the legacy workarounds are dropped: security repo (trixie-security) and firmware detection stay on.
-          sed -i 's/ --security false//; s/ --firmware-chroot false//' live-build/build-iso.sh
+          # The script is used unmodified: LEGACY_HOST_FLAGS stays empty inside Debian.
           grep -n 'lb config' live-build/build-iso.sh | cut -c1-220
           docker run --rm --privileged -e PROFILE="${{ inputs.profile }}" -v "$PWD":/src -w /src debian:trixie bash -euxc '
             apt-get update

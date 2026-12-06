@@ -50,7 +50,8 @@ class SourceProfileTests(unittest.TestCase):
         self.assertIn("task-french-desktop",std); self.assertIn("task-french-desktop",lrn)
         for p in (std,lrn): self.assertTrue({"network-manager","iw","firmware-iwlwifi"}.issubset(p))
         self.assertIn("firefox-esr",std); self.assertIn("firefox-esr",lrn)
-        self.assertEqual(std-lrn,set())
+        self.assertEqual(lrn-std,set()); self.assertTrue(std-lrn)  # standard = lean + extras
+        self.assertIn("python3-cryptography",lrn)
     def test_build_script_has_no_device_flash_path(self):
         script=(Path(__file__).resolve().parents[1]/"build-iso.sh").read_text()
         self.assertIn("--architectures amd64",script); self.assertIn("PROFILE",script)
@@ -93,9 +94,9 @@ class SourceProfileTests(unittest.TestCase):
     def test_documented_test_count_matches_suite(self):
         base=Path(__file__).resolve().parents[1]
         count=sum(len(re.findall(r"^\s*def test_",p.read_text(),re.M)) for p in (base/"tests").glob("test_*.py"))
-        self.assertEqual(count,38)
+        self.assertEqual(count,44)
         for name in ("README.md","VERIFICATION.md"):
-            self.assertIn("38 tests unitaires",(base.parent/name).read_text(encoding="utf-8"))
+            self.assertIn("44 tests unitaires",(base.parent/name).read_text(encoding="utf-8"))
 
     def test_invalid_profile_stops_before_build(self):
         base=Path(__file__).resolve().parents[1]

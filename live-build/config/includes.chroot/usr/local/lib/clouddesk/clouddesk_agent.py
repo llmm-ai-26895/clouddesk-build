@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 HOST="127.0.0.1"; PORT=8765; BASE_URL=f"http://{HOST}:{PORT}"
 IP_BIN="/usr/sbin/ip"; IW_BIN="/usr/sbin/iw"
-HELP_URL="https://pally.com/mcp"; BROWSERS=("/usr/bin/firefox-esr","/usr/bin/firefox","/usr/bin/chromium","/usr/bin/xdg-open"); UI_PATH=Path(__file__).resolve().with_name("index.html"); MAX_BODY=512
+HELP_URL="https://pally.com/mcp"; BROWSERS=("/usr/bin/firefox-esr","/usr/bin/firefox","/usr/bin/chromium","/usr/bin/xdg-open"); UI_PATH=Path(__file__).resolve().with_name("index.html"); MAX_BODY=512; MAX_TOOL_BODY=8192
 
 def find_browser():
     for b in BROWSERS:
@@ -29,6 +29,32 @@ def read_link_state():
 def request_link_stop():
     try: (LINK_STATE/"link-stop").touch(mode=0o600); return True
     except OSError: return False
+
+def local_tool_call(payload):
+    """Run one scoped tool for the person at this keyboard. Source is tagged 'local' in the audit log."""
+    import clouddesk_admin_core as core, clouddesk_admin_tools as tools
+    name=payload.get("tool"); args=payload.get("args",{})
+    if not isinstance(name,str) or name not in tools.TOOLS or not isinstance(args,dict) or set(payload)-{"tool","args"}: return 400,{"error":"tool not allowed"}
+    tok=core.SOURCE.set("local")
+    try:
+        core.audit("local_tool",tool=name)
+        try: return 200,{"result":tools.TOOLS[name](**args)}
+        except TypeError as exc: return 400,{"error":"bad arguments: "+str(exc)[:80]}
+    finally: core.SOURCE.reset(tok)
+
+def chat_outbox_add(text):
+    d=LINK_STATE; d.mkdir(mode=0o700,parents=True,exist_ok=True)
+    with open(d/"chat-outbox.jsonl","a",encoding="utf-8") as f: f.write(json.dumps({"t":time.time(),"text":text[:500]},ensure_ascii=False)+"\n")
+
+def chat_log(limit=20):
+    out=[]
+    for name,who in (("chat-outbox.jsonl","me"),("chat-inbox.jsonl","team")):
+        try:
+            for line in (LINK_STATE/name).read_text(encoding="utf-8").splitlines()[-limit:]:
+                try: d=json.loads(line); out.append({"t":d.get("t",0),"from":who,"text":d.get("text","")})
+                except ValueError: pass
+        except OSError: pass
+    return sorted(out,key=lambda x:x["t"])[-limit:]
 
 def resolve_action(action):
     return HELP_URL if action == "open_pally_guide" else None
@@ -86,6 +112,7 @@ class Handler(BaseHTTPRequestHandler):
             try: html=UI_PATH.read_text(encoding="utf-8")
             except OSError: self._send(500,b'{"error":"dashboard file missing"}'); return
             self._send(200,html.replace("__CLOUDDESK_TOKEN__",self.server.csrf_token).encode(),"text/html; charset=utf-8"); return
+        if path=="/api/chat": self._send(200,json.dumps(chat_log()).encode()); return
         if path=="/api/link": self._send(200,json.dumps(read_link_state()).encode()); return
         if path=="/api/status": self._send(200,json.dumps(make_status(),ensure_ascii=False).encode()); return
         self._send(404,b'{"error":"not found"}')
@@ -95,9 +122,15 @@ class Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+self.server.csrf_token): self._send(403,b'{"error":"invalid local token"}'); return
         try: n=int(self.headers.get("Content-Length","0"))
         except ValueError: n=-1
-        if n<0 or n>MAX_BODY: self._send(413,b'{"error":"request too large"}'); return
+        limit=MAX_TOOL_BODY if urlparse(self.path).path=="/api/tool" else MAX_BODY
+        if n<0 or n>limit: self._send(413,b'{"error":"request too large"}'); return
         try: payload=json.loads(self.rfile.read(n) or b"{}")
         except (json.JSONDecodeError,UnicodeDecodeError): self._send(400,b'{"error":"invalid JSON"}'); return
+        pth=urlparse(self.path).path
+        if pth=="/api/tool" and isinstance(payload,dict):
+            code,obj=local_tool_call(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
+        if pth=="/api/chat" and isinstance(payload,dict) and set(payload)=={"text"} and isinstance(payload["text"],str) and payload["text"].strip():
+            chat_outbox_add(payload["text"].strip()); self._send(200,b'{"ok":true}'); return
         if not isinstance(payload,dict) or set(payload)!={"action"}: self._send(400,b'{"error":"one action is required"}'); return
         if urlparse(self.path).path!="/api/action": self._send(404,b'{"error":"not found"}'); return
         action=payload.get("action")

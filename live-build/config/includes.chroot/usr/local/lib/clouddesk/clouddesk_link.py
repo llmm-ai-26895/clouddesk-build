@@ -8,7 +8,7 @@ tools in clouddesk_admin_tools run; there is no shell. Status for the on-screen 
 Stop: create the file `link-stop` in the state dir (the on-screen Stop button does this) or send SIGTERM.
 """
 from __future__ import annotations
-import argparse, hashlib, hmac, json, os, secrets, signal, sys, time, urllib.request, urllib.error
+import argparse, base64, hashlib, hmac, json, os, secrets, signal, sys, time, urllib.request, urllib.error
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clouddesk_admin_core as core
@@ -27,27 +27,42 @@ def load_identity() -> dict:
     with os.fdopen(fd, "w") as h: h.write(json.dumps(ident))
     audit("identity_created", machine_id=ident["machine_id"]); return ident
 
-def sign(secret: str, rid: str, ts: int, tool: str, args: dict) -> str:
-    msg = f"{rid}|{ts}|{tool}|{json.dumps(args, sort_keys=True)}".encode()
-    return hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()
+def canonical_args(args: dict) -> str:
+    """Canonical compact JSON: sorted keys, separators ',' and ':', non-ASCII kept as UTF-8."""
+    return json.dumps(args, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+def message(rid: str, ts: int, tool: str, args: dict) -> bytes:
+    return f"{rid}|{ts}|{tool}|{canonical_args(args)}".encode("utf-8")
+
+def load_pubkey(b64: str):
+    """Pinned relay public key: base64 of the raw 32-byte Ed25519 key."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    raw = base64.b64decode(b64.strip(), validate=True)
+    if len(raw) != 32: raise ValueError("Ed25519 public key must be 32 bytes")
+    return Ed25519PublicKey.from_public_bytes(raw)
+
+def sig_ok(pub, sig_b64: str, msg: bytes) -> bool:
+    from cryptography.exceptions import InvalidSignature
+    try: pub.verify(base64.b64decode(sig_b64, validate=True), msg); return True
+    except (InvalidSignature, ValueError, TypeError): return False
 
 class Verifier:
-    def __init__(self, secret, clock=time.time): self.secret, self.clock, self.seen = secret, clock, set()
+    def __init__(self, pubkey, clock=time.time): self.pub, self.clock, self.seen = pubkey, clock, set()
     def check(self, req: dict) -> str | None:
         """Return None if acceptable, else a short reason."""
         try: rid, ts, tool, args, sig = req["id"], int(req["ts"]), req["tool"], req.get("args", {}), req["sig"]
         except (KeyError, ValueError, TypeError): return "malformed"
         if not isinstance(args, dict) or not isinstance(rid, str): return "malformed"
-        if not hmac.compare_digest(sig, sign(self.secret, rid, ts, tool, args)): return "bad signature"
+        if not sig_ok(self.pub, sig, message(rid, ts, tool, args)): return "bad signature"
         if abs(self.clock() - ts) > FRESH_SECONDS: return "stale"
         if rid in self.seen: return "replay"
-        if tool not in tools.TOOLS: return "unknown tool"
+        if tool not in tools.TOOLS and tool != "chat": return "unknown tool"
         self.seen.add(rid); return None
 
 class Link:
-    def __init__(self, relay: str, wait: int = 20, verifier_clock=time.time):
+    def __init__(self, relay: str, pubkey_b64: str, wait: int = 20, verifier_clock=time.time):
         self.relay, self.wait, self.id = relay.rstrip("/"), wait, load_identity()
-        self.v = Verifier(self.id["secret"], verifier_clock)
+        self.v = Verifier(load_pubkey(pubkey_b64), verifier_clock)
         self.status = {"relay": "connecting", "linked": False, "pair_code": None, "since": None, "actions": []}
         self.stop = False
     def write_status(self, **kw):
@@ -66,11 +81,22 @@ class Link:
         why = self.v.check(req)
         if why:
             audit("link_rejected", reason=why, id=str(req.get("id"))[:40]); return {"id": req.get("id"), "error": why}
+        if req["tool"] == "chat":
+            with open(state_dir() / "chat-inbox.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps({"t": time.time(), "text": str(req.get("args", {}).get("text", ""))[:2000]}, ensure_ascii=False) + "\n")
+            audit("chat_in", id=req["id"]); return {"id": req["id"], "result": "ok"}
         audit("link_request", id=req["id"], tool=req["tool"])
         try: out = tools.TOOLS[req["tool"]](**req.get("args", {}))
         except TypeError as exc: out = f"Error: bad arguments ({exc})"
         a = self.status["actions"]; a.append({"t": time.strftime("%H:%M:%S"), "tool": req["tool"]}); del a[:-5]
         self.write_status(); return {"id": req["id"], "result": out}
+    def flush_outbox(self):
+        f = state_dir() / "chat-outbox.jsonl"; sent = state_dir() / "chat-outbox.sent"
+        if not f.exists(): return
+        lines = f.read_text(encoding="utf-8").splitlines(); done = int(sent.read_text() or 0) if sent.exists() else 0
+        for line in lines[done:]:
+            self._http("POST", "/machine/chat", {"machine_id": self.id["machine_id"], "text": json.loads(line)["text"]}); done += 1
+            sent.write_text(str(done)); audit("chat_out")
     def run(self, max_loops: int | None = None):
         n = 0
         while not self.stop and not (state_dir() / "link-stop").exists():
@@ -79,7 +105,7 @@ class Link:
             try:
                 if not self.status.get("pair_code"): self.register()
                 code, body = self._http("GET", f"/machine/poll?id={self.id['machine_id']}&wait={self.wait}", timeout=self.wait + 15)
-                self.write_status(relay="ok")
+                self.write_status(relay="ok"); self.flush_outbox()
                 if code == 200:
                     resp = self.handle(json.loads(body)); self._http("POST", "/machine/result", resp)
             except (urllib.error.URLError, OSError, ValueError) as exc:
@@ -87,12 +113,12 @@ class Link:
         self.write_status(relay="stopped"); audit("link_stopped")
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(); p.add_argument("--relay", required=True); p.add_argument("--wait", type=int, default=20)
+    p = argparse.ArgumentParser(); p.add_argument("--relay", required=True); p.add_argument("--pubkey", required=True, help="base64 raw Ed25519 public key of the relay (pinned)"); p.add_argument("--wait", type=int, default=20)
     a = p.parse_args(argv)
     if os.geteuid() == 0: print("Refusing to run as root.", file=sys.stderr); return 2
     if not a.relay.startswith("https://") and not a.relay.startswith("http://127.0.0.1"):
         print("Relay must be https:// (plain http only for 127.0.0.1 tests).", file=sys.stderr); return 2
     (state_dir() / "link-stop").unlink(missing_ok=True)
-    l = Link(a.relay, a.wait); signal.signal(signal.SIGTERM, lambda *_: setattr(l, "stop", True)); audit("link_start")
+    l = Link(a.relay, a.pubkey, a.wait); signal.signal(signal.SIGTERM, lambda *_: setattr(l, "stop", True)); audit("link_start")
     l.run(); return 0
 if __name__ == "__main__": raise SystemExit(main())
