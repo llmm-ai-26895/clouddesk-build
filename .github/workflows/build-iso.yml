@@ -47,7 +47,10 @@ jobs:
           sha256sum -c "$iso.sha256"
           xorriso -indev "$iso" -report_el_torito plain 2>&1 | tee /tmp/clouddesk-el-torito.txt
           grep -qi "El Torito" /tmp/clouddesk-el-torito.txt
-          for f in /isolinux/live.cfg /boot/grub/grub.cfg; do echo "=== $f"; xorriso -osirrox on -indev "$iso" -cat "$f" 2>/dev/null || true; done | tee /tmp/clouddesk-menus.txt
+          mkdir -p /tmp/menus
+          xorriso -osirrox on -indev "$iso" -extract /isolinux/live.cfg /tmp/menus/live.cfg -extract /boot/grub/grub.cfg /tmp/menus/grub.cfg 2>&1 | tail -3
+          grep -n "label\|menu label\|append\|menuentry\|linux" /tmp/menus/live.cfg /tmp/menus/grub.cfg | tee /tmp/clouddesk-menus.txt
+          grep -q "locales=fr_CA" /tmp/menus/live.cfg && grep -q "locales=ar_SA" /tmp/menus/live.cfg && grep -q "locales=ar_SA" /tmp/menus/grub.cfg
       - name: Keep ISO and checksum briefly
         uses: actions/upload-artifact@v4
         with:

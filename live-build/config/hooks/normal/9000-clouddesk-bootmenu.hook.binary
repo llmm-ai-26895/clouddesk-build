@@ -3,7 +3,13 @@
 # Runs in the live-build binary stage, after isolinux/grub files are generated.
 set -eu
 FR_LOCALE="ar_SA.UTF-8"; FR_KEYS="us,ara,fr"
-BIN=${CLOUDDESK_BINARY_DIR:-binary}
+echo "clouddesk-bootmenu hook: cwd=$(pwd)"
+if [ -n "${CLOUDDESK_BINARY_DIR:-}" ]; then BIN=$CLOUDDESK_BINARY_DIR
+elif [ -d binary/isolinux ] || [ -d binary/boot/grub ]; then BIN=binary
+elif [ -d isolinux ] || [ -d boot/grub ]; then BIN=.
+elif [ -d ../binary ]; then BIN=../binary
+else BIN=binary; fi
+echo "clouddesk-bootmenu hook: BIN=$BIN isolinux=$([ -f "$BIN/isolinux/live.cfg" ] && echo yes || echo no) grub=$([ -f "$BIN/boot/grub/grub.cfg" ] && echo yes || echo no)"
 retarget() { sed -e "s/locales=[^ ]*/locales=$FR_LOCALE/" -e "s/keyboard-layouts=[^ ]*/keyboard-layouts=$FR_KEYS/"; }
 CFG="$BIN/isolinux/live.cfg"
 if [ -f "$CFG" ] && ! grep -q 'clouddesk-alt' "$CFG"; then
