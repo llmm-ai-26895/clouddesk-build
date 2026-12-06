@@ -29,10 +29,10 @@ def audit(event: str, **fields) -> None:
 
 STOP = threading.Event()   # set by the link on SIGTERM or the Stop button; also true while STATE/link-stop exists
 def stop_requested() -> bool: return STOP.is_set() or (STATE / "link-stop").exists()
-_NO_KILL = ("apt-get", "dpkg", "apt")   # never killed mid-run: an interrupted dpkg can leave the system half-installed
+_NO_KILL = ("apt-get", "dpkg", "apt", "pip")   # never killed mid-run: an interrupted dpkg can leave the system half-installed
 
 def run(argv: list[str], timeout: int = 120) -> dict:
-    """Run one command in its own process group. Stop ends it (SIGTERM, then SIGKILL after 3 s), except apt/dpkg which finish cleanly."""
+    """Run one command in its own process group. Stop ends it (SIGTERM, then SIGKILL after 3 s), except apt/dpkg/pip installs which finish cleanly."""
     base = [os.path.basename(a) for a in argv[:5]]
     protected = any(n in _NO_KILL for n in base)
     try:

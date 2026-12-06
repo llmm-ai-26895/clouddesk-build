@@ -69,7 +69,7 @@ class Link:
         self.relay, self.wait, self.id = relay.rstrip("/"), wait, load_identity()
         self.paired = False; self.fresh = False; self.v = Verifier(load_pubkey(pubkey_b64), verifier_clock, lambda: self.paired)
         self.status = {"relay": "connecting", "linked": False, "pair_code": None, "since": None, "actions": []}
-        self.stop = False; self.registered_old = False
+        self.stop = False
     def write_status(self, **kw):
         self.status.update(kw); self.status["t"] = time.time()
         tmp = state_dir() / "link-state.json.tmp"; tmp.write_text(json.dumps(self.status)); os.replace(tmp, state_dir() / "link-state.json")
@@ -81,10 +81,11 @@ class Link:
     def register(self):
         code = f"{secrets.randbelow(10**6):06d}"
         _, body = self._http("POST", "/machine/register", {"machine_id": self.id["machine_id"], "pair_code": code, "secret": self.id["secret"]})
-        try: already = bool(json.loads(body or b"{}").get("paired"))
-        except ValueError: already = False
+        try: rj = json.loads(body or b"{}")
+        except ValueError: rj = {}
+        already = bool(rj.get("paired"))
         self.write_status(relay="ok", pair_code=code, since=time.time()); audit("registered", machine_id=self.id["machine_id"])
-        if already: self.set_paired(fresh=False, grant_until=None)
+        if already: self.set_paired(fresh=False, grant_until=(float(rj["grant_until"]) / 1000.0 if rj.get("grant_until") else None))
     def set_paired(self, fresh: bool, grant_until):
         """The relay confirmed the pairing tap. Only now may commands run and the install window start."""
         if self.paired: return
@@ -95,7 +96,7 @@ class Link:
         code, body = self._http("GET", f"/machine/state?id={self.id['machine_id']}", timeout=15)
         d = json.loads(body or b"{}")
         if d.get("revoked"): raise ValueError("revoked")
-        if d.get("paired"): self.set_paired(fresh=not self.registered_old, grant_until=(float(d["grant_until"]) / 1000.0 if d.get("grant_until") else None))
+        if d.get("paired"): self.set_paired(fresh=True, grant_until=(float(d["grant_until"]) / 1000.0 if d.get("grant_until") else None))
     def handle(self, req: dict) -> dict:
         why = self.v.check(req)
         if why:

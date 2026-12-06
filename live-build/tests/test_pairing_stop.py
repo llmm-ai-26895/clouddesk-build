@@ -38,6 +38,12 @@ class T(unittest.TestCase):
     def test_apt_is_not_killed_by_stop(self):
         core.STOP.set(); r = core.run(["sh", "-c", "sleep 1; echo done", "apt-get"], 20)   # argv carries apt-get: protected
         self.assertEqual(r.get("exit"), 0)
+    def test_pip_install_is_not_killed_by_stop(self):
+        core.STOP.set(); r = core.run(["sh", "-c", "sleep 1; echo done", "pip"], 20); self.assertEqual(r.get("exit"), 0)
+    def test_already_paired_register_caps_window_with_grant(self):
+        l = L.Link("https://x.invalid", PUB); now = time.time()
+        l._http = lambda *a, **k: (200, json.dumps({"ok": True, "paired": True, "grant_until": int((now + 600) * 1000)}).encode())
+        l.register(); self.assertTrue(l.paired); self.assertTrue(au.is_on(now + 300)); self.assertFalse(au.is_on(now + 700))
     def test_timeout_still_kills_group(self):
         r = core.run(["sleep", "30"], 1); self.assertIn("timeout", r.get("error", ""))
 if __name__ == "__main__": unittest.main()
