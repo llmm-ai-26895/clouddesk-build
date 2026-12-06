@@ -9,7 +9,7 @@ from pathlib import Path
 import clouddesk_admin_core as core
 
 AUTO_TOOLS = frozenset({"apt_install", "pip_install", "rollback_last_package_change"})
-SESSION_HOURS = 8
+SESSION_HOURS = 12   # same as the worker grant given with the pairing tap
 
 def _boot_id() -> str:
     try: return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
@@ -30,19 +30,22 @@ def is_on(now: float | None = None) -> bool:
     d = read(); now = time.time() if now is None else now
     return d.get("mode") == "session" and d.get("boot") == _boot_id() and now < float(d.get("until", 0))
 
-def set_on(now: float | None = None) -> None:
+def set_on(now: float | None = None, grant_until: float | None = None) -> None:
     now = time.time() if now is None else now
-    _write({"mode": "session", "boot": _boot_id(), "until": now + SESSION_HOURS * 3600, "set": now}); core.audit("autonomy_on")
+    until = now + SESSION_HOURS * 3600
+    if grant_until: until = min(until, float(grant_until))   # never longer than the relay grant
+    _write({"mode": "session", "boot": _boot_id(), "until": until, "set": now}); core.audit("autonomy_on")
 
 def set_off() -> None:
     _write({"mode": "off", "boot": _boot_id(), "set": time.time()}); core.audit("autonomy_off")
 
-def start_session_default(now: float | None = None) -> None:
-    """Called when the link starts: ON for this session unless the person turned it off during this boot."""
+def start_session_default(now: float | None = None, grant_until: float | None = None, fresh: bool = False) -> None:
+    """Called only once the relay confirms this computer is paired. A fresh pairing (a new approval tap) turns it ON.
+    An older pairing seen again (reboot) respects a Stop pressed earlier: OFF stays OFF until the grant ends or a new pairing."""
     d = read()
-    if d.get("mode") == "off" and d.get("boot") == _boot_id(): return
-    if is_on(now): return
-    set_on(now)
+    if not fresh and d.get("mode") == "off": return   # Stop is durable: not tied to the boot
+    if not fresh and is_on(now): return
+    set_on(now, grant_until)
 
 def status() -> dict:
     d = read(); on = is_on()

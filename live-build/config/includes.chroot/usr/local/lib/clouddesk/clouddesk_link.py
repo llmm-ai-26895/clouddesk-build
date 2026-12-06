@@ -48,9 +48,10 @@ def sig_ok(pub, sig_b64: str, msg: bytes) -> bool:
     except (InvalidSignature, ValueError, TypeError): return False
 
 class Verifier:
-    def __init__(self, pubkey, clock=time.time): self.pub, self.clock, self.seen = pubkey, clock, set()
+    def __init__(self, pubkey, clock=time.time, is_paired=lambda: True): self.pub, self.clock, self.seen, self.is_paired = pubkey, clock, set(), is_paired
     def check(self, req: dict) -> str | None:
         """Return None if acceptable, else a short reason."""
+        if not self.is_paired(): return "not paired"   # belt and braces: the relay already refuses to send commands before pairing
         try: rid, ts, tool, args, sig = req["id"], int(req["ts"]), req["tool"], req.get("args", {}), req["sig"]
         except (KeyError, ValueError, TypeError): return "malformed"
         if not isinstance(args, dict) or not isinstance(rid, str): return "malformed"
@@ -66,9 +67,9 @@ def backoff_delay(fails: int) -> float:
 class Link:
     def __init__(self, relay: str, pubkey_b64: str, wait: int = 20, verifier_clock=time.time):
         self.relay, self.wait, self.id = relay.rstrip("/"), wait, load_identity()
-        self.v = Verifier(load_pubkey(pubkey_b64), verifier_clock)
+        self.paired = False; self.fresh = False; self.v = Verifier(load_pubkey(pubkey_b64), verifier_clock, lambda: self.paired)
         self.status = {"relay": "connecting", "linked": False, "pair_code": None, "since": None, "actions": []}
-        self.stop = False
+        self.stop = False; self.registered_old = False
     def write_status(self, **kw):
         self.status.update(kw); self.status["t"] = time.time()
         tmp = state_dir() / "link-state.json.tmp"; tmp.write_text(json.dumps(self.status)); os.replace(tmp, state_dir() / "link-state.json")
@@ -79,8 +80,22 @@ class Link:
         with urllib.request.urlopen(r, timeout=timeout) as x: return x.status, (x.read() or b"")
     def register(self):
         code = f"{secrets.randbelow(10**6):06d}"
-        self._http("POST", "/machine/register", {"machine_id": self.id["machine_id"], "pair_code": code, "secret": self.id["secret"]})
+        _, body = self._http("POST", "/machine/register", {"machine_id": self.id["machine_id"], "pair_code": code, "secret": self.id["secret"]})
+        try: already = bool(json.loads(body or b"{}").get("paired"))
+        except ValueError: already = False
         self.write_status(relay="ok", pair_code=code, since=time.time()); audit("registered", machine_id=self.id["machine_id"])
+        if already: self.set_paired(fresh=False, grant_until=None)
+    def set_paired(self, fresh: bool, grant_until):
+        """The relay confirmed the pairing tap. Only now may commands run and the install window start."""
+        if self.paired: return
+        self.paired, self.fresh = True, fresh
+        autonomy.start_session_default(fresh=fresh, grant_until=grant_until)
+        self.write_status(linked=True); audit("paired", fresh=fresh)
+    def check_paired(self):
+        code, body = self._http("GET", f"/machine/state?id={self.id['machine_id']}", timeout=15)
+        d = json.loads(body or b"{}")
+        if d.get("revoked"): raise ValueError("revoked")
+        if d.get("paired"): self.set_paired(fresh=not self.registered_old, grant_until=(float(d["grant_until"]) / 1000.0 if d.get("grant_until") else None))
     def handle(self, req: dict) -> dict:
         why = self.v.check(req)
         if why:
@@ -89,6 +104,7 @@ class Link:
             with open(state_dir() / "chat-inbox.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps({"t": time.time(), "text": str(req.get("args", {}).get("text", ""))[:2000]}, ensure_ascii=False) + "\n")
             audit("chat_in", id=req["id"]); return {"id": req["id"], "result": "ok"}
+        if core.stop_requested(): audit("link_rejected", reason="stopped", id=str(req.get("id"))[:40]); return {"id": req.get("id"), "error": "stopped"}
         audit("link_request", id=req["id"], tool=req["tool"])
         out = self.call_tool(req["tool"], req.get("args", {}))
         a = self.status["actions"]; a.append({"t": time.strftime("%H:%M:%S"), "tool": req["tool"]}); del a[:-5]
@@ -117,12 +133,15 @@ class Link:
             sent.write_text(str(done)); audit("chat_out")
     def run(self, max_loops: int | None = None):
         n = 0; fails = 0
-        autonomy.start_session_default()
+        # (start-before-pairing was inert; the install window now starts only when the relay confirms the pairing)
         while not self.stop and not (state_dir() / "link-stop").exists():
             n += 1
             if max_loops and n > max_loops: break
             try:
                 if not self.status.get("pair_code"): self.register()
+                if not self.paired:
+                    self.check_paired(); self.write_status(relay="ok")
+                    if not self.paired: time.sleep(3); continue
                 code, body = self._http("GET", f"/machine/poll?id={self.id['machine_id']}&wait={self.wait}", timeout=self.wait + 15)
                 fails = 0; self.write_status(relay="ok"); self.flush_outbox()
                 if code == 200:
@@ -139,6 +158,6 @@ def main(argv=None) -> int:
     if not a.relay.startswith("https://") and not a.relay.startswith("http://127.0.0.1"):
         print("Relay must be https:// (plain http only for 127.0.0.1 tests).", file=sys.stderr); return 2
     (state_dir() / "link-stop").unlink(missing_ok=True)
-    l = Link(a.relay, a.pubkey, a.wait); signal.signal(signal.SIGTERM, lambda *_: setattr(l, "stop", True)); audit("link_start")
+    l = Link(a.relay, a.pubkey, a.wait); signal.signal(signal.SIGTERM, lambda *_: (setattr(l, "stop", True), core.STOP.set())); audit("link_start")
     l.run(); return 0
 if __name__ == "__main__": raise SystemExit(main())

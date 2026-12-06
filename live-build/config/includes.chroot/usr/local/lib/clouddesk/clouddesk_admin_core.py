@@ -27,12 +27,34 @@ def audit(event: str, **fields) -> None:
         try: subprocess.run(["logger", "-t", "clouddesk-admin", line], timeout=2, check=False)
         except (OSError, subprocess.TimeoutExpired): pass
 
+STOP = threading.Event()   # set by the link on SIGTERM or the Stop button; also true while STATE/link-stop exists
+def stop_requested() -> bool: return STOP.is_set() or (STATE / "link-stop").exists()
+_NO_KILL = ("apt-get", "dpkg", "apt")   # never killed mid-run: an interrupted dpkg can leave the system half-installed
+
 def run(argv: list[str], timeout: int = 120) -> dict:
+    """Run one command in its own process group. Stop ends it (SIGTERM, then SIGKILL after 3 s), except apt/dpkg which finish cleanly."""
+    base = [os.path.basename(a) for a in argv[:5]]
+    protected = any(n in _NO_KILL for n in base)
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
-        res = {"exit": r.returncode, "stdout": r.stdout[-MAX_OUT:], "stderr": r.stderr[-MAX_OUT:]}
-    except subprocess.TimeoutExpired: res = {"exit": None, "error": f"timeout after {timeout}s"}
-    except OSError as exc: res = {"exit": None, "error": str(exc)}
+        pr = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, start_new_session=True)
+    except OSError as exc:
+        res = {"exit": None, "error": str(exc)}; audit("exec", argv=argv, exit=None, error=res["error"]); return res
+    import signal as _sg
+    t0 = time.time(); res = None
+    while True:
+        try: out, err = pr.communicate(timeout=0.2); res = {"exit": pr.returncode, "stdout": (out or "")[-MAX_OUT:], "stderr": (err or "")[-MAX_OUT:]}; break
+        except subprocess.TimeoutExpired: pass
+        if time.time() - t0 > timeout or (stop_requested() and not protected):
+            why = f"timeout after {timeout}s" if time.time() - t0 > timeout else "stopped"
+            try: os.killpg(pr.pid, _sg.SIGTERM)
+            except OSError: pass
+            try: pr.communicate(timeout=3)
+            except subprocess.TimeoutExpired:
+                try: os.killpg(pr.pid, _sg.SIGKILL)
+                except OSError: pass
+                try: pr.communicate(timeout=3)
+                except subprocess.TimeoutExpired: pass
+            res = {"exit": None, "error": why}; break
     audit("exec", argv=argv, exit=res.get("exit"), error=res.get("error"))
     return res
 
