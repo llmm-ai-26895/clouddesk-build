@@ -46,8 +46,11 @@ class LinkAutoConfirmTests(Base):
     def test_install_waits_for_keyboard_when_off(self):
         self.assertIn("needs_confirmation", self.run_tool("apt_install", False)); self.assertEqual(len(self.calls), 1)
     def test_non_install_tool_never_auto_confirmed(self):
-        out = self.run_tool("apt_upgrade", True); self.assertIn("needs_confirmation", out); self.assertEqual(len(self.calls), 1)
-        self.assertEqual(core.activity_list(1)[0]["tool"], "apt_upgrade")
+        out = self.run_tool("network_change", True); self.assertIn("needs_confirmation", out); self.assertEqual(len(self.calls), 1)
+        self.assertEqual(core.activity_list(1)[0]["tool"], "network_change")
+    def test_apt_upgrade_is_not_remote_reachable(self):
+        self.assertIn("apt_upgrade", tools.LOCAL_ONLY)
+        out = self.run_tool("apt_upgrade", True); self.assertIn("Mettre à jour", out); self.assertEqual(self.calls, [])   # never called, even when the tool exists
     def test_backoff_grows_and_is_capped(self):
         d = [link.backoff_delay(n) for n in (1, 2, 3, 6, 20)]
         self.assertTrue(2 <= d[0] <= 3.6 and 4 <= d[1] <= 5.6 and 8 <= d[2] <= 9.6 and 60 <= d[3] <= 61.6 and 60 <= d[4] <= 61.6)

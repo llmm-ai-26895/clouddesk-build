@@ -59,6 +59,7 @@ class Verifier:
         if not sig_ok(self.pub, sig, message(rid, ts, tool, args)): return "bad signature"
         if abs(self.clock() - ts) > FRESH_SECONDS: return "stale"
         if rid in self.seen: return "replay"
+        if tool in tools.LOCAL_ONLY: return "unavailable: ask the person to press Mettre à jour on the computer"
         if tool not in tools.TOOLS and tool != "chat": return "unknown tool"
         self.seen.add(rid); return None
 
@@ -153,6 +154,7 @@ class Link:
         self.write_status(); return {"id": req["id"], "result": out}
     def call_tool(self, name: str, args: dict) -> str:
         """Run one scoped tool. While the local Autonomie switch is on, only AUTO_TOOLS get their confirmation step repeated for them."""
+        if name in tools.LOCAL_ONLY: return "Error: unavailable remotely, ask the person to press Mettre à jour on the computer"
         fn = tools.TOOLS[name]
         try: out = fn(**args)
         except TypeError as exc: return f"Error: bad arguments ({exc})"

@@ -23,6 +23,7 @@ class VerifierTests(unittest.TestCase):
         v = self.mk(); self.assertEqual(v.check(self.req(ts=500)), "stale"); self.assertEqual(v.check(self.req(rid="b", ts=2000)), "stale")
     def test_no_shell_tool_exists(self):
         v = self.mk(); self.assertEqual(v.check(self.req(tool="run_command", args={"command": "id"})), "unknown tool")
+        self.assertIn("Mettre à jour", v.check(self.req(tool="apt_upgrade")))   # local-only: refused with a clear line, not run, not "unknown"
     def test_pubkey_must_be_32_bytes(self):
         with self.assertRaises(ValueError): L.load_pubkey(base64.b64encode(b"short").decode())
     def test_garbage_signature(self):

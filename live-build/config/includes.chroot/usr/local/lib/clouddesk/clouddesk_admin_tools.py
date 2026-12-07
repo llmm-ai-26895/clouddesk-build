@@ -160,3 +160,5 @@ ask_person, person_step_status = _pn.ask_person, _pn.person_step_status
 TOOLS = {f.__name__: f for f in (system_status, device_inventory, device_metrics, device_list, device_info, net_health, net_outages, net_flows, lan_device_list, lan_device_info, preview_status, ask_person, person_step_status, network_status, service_status, apt_install, apt_upgrade,
          rollback_last_package_change, pip_install, network_change, network_confirm_health, read_audit_log,
          workspace_list, workspace_read_file, workspace_write_file)}
+# Remote-reachable set (link and MCP). apt_upgrade stays local-only: a system upgrade is approved by a person pressing "Mettre à jour" on the computer, never by the remote caller.
+LOCAL_ONLY = frozenset({"apt_upgrade"})

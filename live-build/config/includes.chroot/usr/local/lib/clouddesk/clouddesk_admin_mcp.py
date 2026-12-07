@@ -19,7 +19,8 @@ TOKEN_FILE = lambda: core.STATE / "admin-token"
 def build_server():
     from mcp.server import MCPServer
     mcp = MCPServer("CloudDesk admin")
-    for fn in tools.TOOLS.values(): mcp.tool()(fn)
+    for n, fn in tools.TOOLS.items():
+        if n not in tools.LOCAL_ONLY: mcp.tool()(fn)
     return mcp
 class BearerGate:
     def __init__(self, app, token: str): self.app, self.token = app, token
