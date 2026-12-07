@@ -90,4 +90,15 @@ class Res(unittest.TestCase):
         m = (root / "mimeapps.list").read_text()
         for k in ("x-scheme-handler/http", "x-scheme-handler/https", "text/html"): self.assertIn(k + "=firefox-esr.desktop\n", m)
         self.assertIn("sensible-utils", (root.parents[3] / "verify-image.sh").read_text())
+    def test_needs_partition_reason_and_wording_variants(self):
+        import clouddesk_agent as a
+        def plan(out):
+            with mock.patch.object(a.subprocess, "run", return_value=mock.Mock(stdout=out, stderr="NEEDS-PARTITION: x", returncode=1)): return a.persist_plan()
+        r = plan("Partition table: dos, 1 partition(s), free space after the last one: 120 MiB\nNot enough free space after the last partition (120 MiB, need 512).\n")
+        self.assertEqual((r["code"], r["why"], r["free_mib"]), ("needs_partition", "space", 120))
+        self.assertEqual(plan("The MBR table already has 4 primary partitions: a partition cannot be added.\n")["why"], "four")
+        self.assertEqual(plan("No readable partition table on /dev/sda, so no partition will be created\n")["why"], "notable")
+        self.assertEqual(plan("")["why"], "space")
+        h = (R / "usr/local/lib/clouddesk/index.html").read_text()
+        self.assertIn("const needPart=", h); self.assertIn('p.why==="four"', h); self.assertIn('p.why==="notable"', h); self.assertIn("il en faut 512", h); self.assertIn("M.textContent=p.code===\"needs_partition\"?needPart(p):", h)
 if __name__ == "__main__": unittest.main()

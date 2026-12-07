@@ -261,7 +261,10 @@ def persist_plan():
     try: r=subprocess.run(["sudo","-n","/usr/local/bin/clouddesk-persistence","--plan"],capture_output=True,text=True,timeout=40,stdin=subprocess.DEVNULL)
     except (OSError,subprocess.TimeoutExpired): return {"ok":False,"error":"plan failed"}
     m=re.search(r"^PLAN-ONLY disk=(/dev/[a-z0-9]+) method=(partition|file) size_mb=(\d+) free_mib=(\d*)",r.stdout,re.M)
-    if "NEEDS-PARTITION" in r.stdout+r.stderr: return {"ok":False,"code":"needs_partition","error":""}
+    if "NEEDS-PARTITION" in r.stdout+r.stderr:
+        o=r.stdout; fm=re.search(r"free space after the last (?:one|partition)[^0-9]*(\d+) ?MiB",o)
+        why="four" if "already has 4 primary" in o else "notable" if ("No readable partition table" in o or "could not be read" in o) else "space"
+        return {"ok":False,"code":"needs_partition","why":why,"free_mib":int(fm.group(1)) if fm else None,"error":""}
     if r.returncode!=0 or not m: return {"ok":False,"error":(r.stdout+r.stderr).strip()[-300:] or "no plan"}
     return {"ok":True,"disk":m.group(1),"method":m.group(2),"size_mb":int(m.group(3)),"text":r.stdout.strip()}
 def persist_apply(disk):
