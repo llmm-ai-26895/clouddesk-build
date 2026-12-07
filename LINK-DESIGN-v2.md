@@ -12,7 +12,7 @@
 
 ## Design (all changes are small; nothing opens an inbound port)
 A. Auto-start and auto-reconnect
-- Bake the relay URL and the relay PUBLIC key into the image (public values, no secret). Link starts at login via systemd --user with Restart=always, After=network-online.target (NetworkManager-wait-online), and exponential backoff 2 s to 60 s with jitter; instant retry when NetworkManager reports a new connection (nmcli monitor). Status line in the panel: "Connecté / En attente du réseau / Hors ligne depuis X".
+- Bake the relay URL and the relay PUBLIC key into the image (public values, no secret). Link starts at login via systemd --user with Restart=always, After=NetworkManager.service only (updated: no wait for the network, the link retries), and exponential backoff 2 s to 60 s with jitter; instant retry when NetworkManager reports a new connection (nmcli monitor). Status line in the panel: "Connecté / En attente du réseau / Hors ligne depuis X".
 - Panel autostarts (already) and shows a single big state, no code unless pairing is needed.
 B. Pairing without juggling codes
 - First boot only: machine registers itself; the owner's OmdaaChat app gets a card "Ordinateur CloudDesk veut se lier. Code 482913 (le même est sur l'écran du PC). Accepter ?" and one tap on the existing device-only decide links it. He never types or tells a code. After that the machine secret authenticates it; reboots do not pair again.

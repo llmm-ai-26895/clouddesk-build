@@ -98,7 +98,7 @@ class ActivityTests(Base):
         l = core.activity_list(500); self.assertEqual(len(l), core.ACTIVITY_MAX); self.assertEqual(l[-1]["what"], str(core.ACTIVITY_MAX + 9))
     def test_unit_has_no_nonewprivileges_and_no_restart_after_stop(self):
         u = (Path(__file__).resolve().parents[1] / "config/includes.chroot/etc/systemd/system/clouddesk-link.service").read_text()
-        self.assertNotIn("NoNewPrivileges=true", u.replace("# No NoNewPrivileges", "")); self.assertIn("Restart=on-failure", u); self.assertIn("nm-online", u)
+        self.assertNotIn("NoNewPrivileges=true", u.replace("# No NoNewPrivileges", "")); self.assertIn("Restart=on-failure", u); self.assertNotIn("nm-online", u); self.assertNotIn("network-online", u)   # the link never waits for the network, it retries
     def test_autonomy_not_a_remote_tool(self):
         self.assertFalse([k for k in tools.TOOLS if "autonom" in k])
 if __name__ == "__main__": unittest.main()
