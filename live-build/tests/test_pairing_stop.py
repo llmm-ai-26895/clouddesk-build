@@ -52,6 +52,13 @@ class T(unittest.TestCase):
         a = (R / "lib/clouddesk/clouddesk_agent.py").read_text(); self.assertIn('("pause_ai","resume_ai")', a); self.assertIn('o["paused"]', a)
         self.assertIn("prevent_focus_stealing -n -t bool -s true", (R / "bin/clouddesk-dock").read_text())
         h = (R / "lib/clouddesk/index.html").read_text(); self.assertIn('id="sm-pause"', h); self.assertIn("L’IA exécute", h)
+    def test_a_hello_signature_can_never_validate_as_a_command(self):
+        n = "0123456789abcdef0123456789abcdef"; hello = K.sign(("cd-hello|" + n).encode())   # what the relay signs for the nonce challenge
+        l = L.Link("https://x.invalid", PUB); l.set_paired(fresh=True, grant_until=None)
+        for rid, ts, tool in (("cd-hello", int(time.time()), n), ("cd-hello", int(time.time()), "system_status"), (n, int(time.time()), "system_status")):
+            r = {"id": rid, "ts": ts, "tool": tool, "args": {}, "sig": base64.b64encode(hello).decode()}
+            self.assertEqual(l.handle(r)["error"], "bad signature")
+        self.assertEqual(len(L.message("a", 1, "t", {}).split(b"|")), 4)          # a command message always has 4 fields: a 2-field hello cannot equal one
     def test_stop_ends_running_command_quickly(self):
         threading.Timer(0.6, core.STOP.set).start(); t0 = time.time()
         r = core.run(["sleep", "30"], 60); self.assertEqual(r.get("error"), "stopped"); self.assertLess(time.time() - t0, 6)
