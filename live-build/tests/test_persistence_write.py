@@ -17,7 +17,7 @@ class Write(unittest.TestCase):
         for a, b in (("MEDDIR=/run/live/medium", "MEDDIR=%s" % self.med), ("DISK=/dev/$PK; [ -b \"$DISK\" ]", "DISK=$PK; [ -e \"$DISK\" ]"), ("[ -b \"${NEW:-/nonexistent}\" ]", "[ -e \"${NEW:-/nonexistent}\" ]")):
             self.assertIn(a, t, a); t = t.replace(a, b)
         self.script = Path(d) / "persist.sh"; self.script.write_text(t)
-        stub(self.bin, "id", 'echo 0'); stub(self.bin, "partprobe", "true"); stub(self.bin, "udevadm", "true"); stub(self.bin, "sleep", "true")
+        stub(self.bin, "id", 'echo 0'); stub(self.bin, "partprobe", "true"); stub(self.bin, "partx", 'echo partx "$@" >> %s' % self.log); stub(self.bin, "udevadm", "true"); stub(self.bin, "sleep", "true")
         stub(self.bin, "mount", 'echo mount "$@" >> %s' % self.log)
         stub(self.bin, "findmnt", 'case "$*" in *SOURCE*) echo %s ;; *FSTYPE*) echo "$FAKE_FS" ;; esac' % (Path(d) / "fakemed"))
         stub(self.bin, "lsblk", 'case "$*" in *PKNAME*) echo "$FAKE_DISK";; *LABEL*) ;; *NAME,START,TYPE*) echo "$FAKE_DISK.new $FAKE_START part";; esac')
@@ -38,6 +38,7 @@ class Write(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         after = self.parts(); self.assertEqual(after[:len(before)], before); self.assertEqual(len(after), len(before) + 1); self.assertEqual(after[-1]["start"], start)
         log = self.log.read_text(); self.assertIn("mkfs -F -q -L persistence -d", log); self.assertIn(str(self.img) + ".new", log)
+        self.assertIn("partx -a --nr 3 " + str(self.img), log)   # only the new partition (number 3) is registered; the in-use disk is not re-read as a whole
     def test_wrong_confirmation_changes_nothing(self):
         self.mkimg("label: dos\n64,3648448,0,*\n"); before = self.parts(); h = open(self.img, "rb").read(4096)
         r = self.run_script("iso9660", "/dev/sdx"); self.assertNotEqual(r.returncode, 0); self.assertIn("Cancelled", r.stdout)

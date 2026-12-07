@@ -30,6 +30,10 @@ class PersistencePlanTests(unittest.TestCase):
     def test_no_table_never_creates_one(self):
         rc, out = self.plan(None, "iso9660")
         self.assertNotEqual(rc, 0); self.assertNotIn("PLAN", out)
+    def test_panel_shows_failure_text_and_in_use_disk_uses_partx(self):
+        h = (SCRIPT.parents[1] / "lib/clouddesk/index.html").read_text()
+        self.assertIn('"Échec / فشل : "+String(p.msg||"")', h)
+        s = SCRIPT.read_text(); self.assertIn("partx -a --nr", s); self.assertIn("--no-reread", s)
     def test_only_table_change_is_one_guarded_sfdisk_append(self):
         s = "\n".join(l for l in SCRIPT.read_text().splitlines() if not l.lstrip().startswith("#"))
         self.assertEqual(s.count("sfdisk --append"), 1)
@@ -41,7 +45,7 @@ class PersistencePlanTests(unittest.TestCase):
         # Covers: script PLAN (dry-run) + the identical sfdisk --append command run separately. NOT the script write path: that runs in the tester VM (root, loop image).
         import json, re
         line = [l for l in SCRIPT.read_text().splitlines() if "sfdisk --append" in l and l.strip().startswith("echo")][0]
-        self.assertIn('"$START,,L" | sfdisk --append --quiet "$DISK"', line)
+        self.assertIn('"$START,,L" | sfdisk --append --no-reread --quiet "$DISK"', line)
         for spec in ("label: dos\n64,3648448,0,*\n3648512,6656,ef\n", "label: gpt\n,2G,U\n,1G,L\n"):
             with tempfile.TemporaryDirectory() as d:
                 img = Path(d) / "d.img"
