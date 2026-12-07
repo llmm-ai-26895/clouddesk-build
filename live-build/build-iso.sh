@@ -14,6 +14,11 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 cp -a "$ROOT/config" "$WORK/config"
+# Signed relay directory (public values only): the build date is the clock floor (a session clock before it is refused), directory-url and the offline ROOT PUBLIC key
+# are copied when present. No private key is ever read here; without directory-root the "Activer" button reports "not configured" and does nothing.
+CD="$WORK/config/includes.chroot/etc/clouddesk"; mkdir -p "$CD"
+date -u +%s > "$CD/build-epoch"
+for f in directory-url directory-root; do [ -s "$ROOT/$f" ] && cp "$ROOT/$f" "$CD/$f"; done
 mkdir -p "$WORK/config/package-lists"
 find "$WORK/config/package-lists" -type f -name '*.list.chroot' -delete
 cp "$ROOT/profiles/$PROFILE.list.chroot" "$WORK/config/package-lists/clouddesk.list.chroot"
