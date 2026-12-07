@@ -118,6 +118,13 @@ def hardware_report(save_to=None) -> dict:
     dmi = "/sys/class/dmi/id/"
     add("%s %s | produit %s | BIOS %s %s" % (_cat(dmi + "sys_vendor"), _cat(dmi + "product_name"), _cat(dmi + "product_version"), _cat(dmi + "bios_vendor"), _cat(dmi + "bios_version")))
     add("noyau: " + (_run(["uname", "-r"], 5)[1].strip()) + " | boot: " + ("UEFI" if os.path.isdir("/sys/firmware/efi") else "BIOS/legacy"))
+    sec("Demarrage / وقت الإقلاع")   # read-only timing: how long boot took and which units were slowest, so the team can compare machines
+    rc, o = _run(["systemd-analyze", "time"], 10)
+    add(o.strip().splitlines()[0] if rc == 0 and o.strip() else "systemd-analyze indisponible")
+    rc, o = _run(["systemd-analyze", "blame", "--no-pager"], 10)
+    for l in (o.splitlines()[:10] if rc == 0 else []): add("  " + l.strip()[:90])
+    rc, o = _run(["systemctl", "show", "clouddesk-link.service", "-p", "ActiveEnterTimestampMonotonic", "--value"], 5)
+    if rc == 0 and o.strip().isdigit() and int(o.strip()) > 0: add("lien equipe actif %.1f s apres le noyau" % (int(o.strip()) / 1e6))
     sec("Carte reseau PCI (lspci -nnk) / بطاقات الشبكة")
     rc, o = _run(["lspci", "-nnk"], 10)
     blocks = [b for b in re.split(r"\n(?=\S)", o) if b.strip()] if rc == 0 else []

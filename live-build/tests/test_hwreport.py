@@ -27,6 +27,12 @@ class T(unittest.TestCase):
         with mock.patch.object(rp, "_run", fake({"lspci": LSPCI, "journalctl": "iwlwifi 0000:03:00.0: Direct firmware load for iwlwifi-9000.ucode failed with error -2\nusb 1-1: new device\n"})):
             r = rp.hardware_report(os.path.join(d, "x/rapport.txt"))
         self.assertIn("Direct firmware load", r["text"]); self.assertNotIn("new device", r["text"]); self.assertTrue(os.path.exists(r["file"]))
+    def test_boot_timing_is_in_the_report(self):
+        t = self.rep({"analyze time": "Startup finished in 6.2s (kernel) + 31.0s (userspace) = 37.2s\ngraphical.target reached after 30s\n", "analyze blame": "12.1s apt-daily.service\n 8.0s NetworkManager.service\n", "ActiveEnterTimestampMonotonic": "9400000\n"})
+        self.assertIn("Startup finished in 6.2s", t); self.assertIn("8.0s NetworkManager.service", t); self.assertIn("lien equipe actif 9.4 s apres le noyau", t)
+        self.assertNotIn("graphical.target reached", t)
+    def test_boot_timing_missing_tools_do_not_break_the_report(self):
+        t = self.rep({"lspci": LSPCI}); self.assertIn("systemd-analyze indisponible", t); self.assertNotIn("lien equipe actif", t)
     def test_endpoint_and_button_present(self):
         a = (Path(__file__).resolve().parents[1] / "config/includes.chroot/usr/local/lib/clouddesk/clouddesk_agent.py").read_text()
         h = (Path(__file__).resolve().parents[1] / "config/includes.chroot/usr/local/lib/clouddesk/index.html").read_text()
