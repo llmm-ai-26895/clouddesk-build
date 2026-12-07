@@ -3,23 +3,24 @@
 # put them straight back on the desktop by restarting the display manager (it autologins like at boot).
 # Safety: only when a greeter session exists and no real user session does; at most 3 restarts per 10 minutes (no loop if autologin is broken).
 STAMPS=/run/clouddesk-session-guard.stamps
+# A logged-out user session lingers in state "closing" until its last process exits (up to the 90 s stop timeout): it is not a real session, so it must not stop the guard.
+scan() {
+    HAS_GREETER=0; HAS_USER=0
+    for id in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
+        c=$(loginctl show-session "$id" -p Class --value 2>/dev/null)
+        st=$(loginctl show-session "$id" -p State --value 2>/dev/null)
+        case "$c" in greeter) HAS_GREETER=1 ;; user) [ "$st" = closing ] || HAS_USER=1 ;; esac
+    done
+}
 while :; do
     sleep 1
     S=$(loginctl list-sessions --no-legend 2>/dev/null) || continue
     echo "$S" | grep -q . || continue
-    HAS_GREETER=0; HAS_USER=0
-    for id in $(echo "$S" | awk '{print $1}'); do
-        c=$(loginctl show-session "$id" -p Class --value 2>/dev/null)
-        case "$c" in greeter) HAS_GREETER=1 ;; user) HAS_USER=1 ;; esac
-    done
+    scan
     [ "$HAS_GREETER" = 1 ] && [ "$HAS_USER" = 0 ] || continue
     sleep 1
     # recheck right before acting (closes the race: the person may have logged in again during the pause)
-    HAS_USER=0; HAS_GREETER=0
-    for id in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
-        c=$(loginctl show-session "$id" -p Class --value 2>/dev/null)
-        case "$c" in greeter) HAS_GREETER=1 ;; user) HAS_USER=1 ;; esac
-    done
+    scan
     [ "$HAS_GREETER" = 1 ] && [ "$HAS_USER" = 0 ] || continue
     # a shutdown or reboot chosen on purpose (marker written by the panel server less than 3 minutes ago): do not fight it
     [ -e /tmp/clouddesk-ending ] && [ $(( $(date +%s) - $(stat -c %Y /tmp/clouddesk-ending 2>/dev/null || echo 0) )) -lt 180 ] && continue

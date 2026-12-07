@@ -41,6 +41,19 @@ class Guard(unittest.TestCase):
         t = s.read_text(); self.assertIn("greeter", t); self.assertIn("-lt 3", t); self.assertEqual(t.count("show-session"), 2); self.assertIn("systemctl restart lightdm", t); self.assertIn("HAS_USER\" = 0", t)
         u = (R / "etc/systemd/system/clouddesk-session-guard.service").read_text(); self.assertIn("Restart=always", u); self.assertIn("WantedBy=multi-user.target", u)
         self.assertIn("session-guard.service", (B / "build-iso.sh").read_text())
+    def test_a_closing_user_session_does_not_hold_the_guard_back(self):
+        d = Path(tempfile.mkdtemp()); calls = d / "calls"
+        def stub(n, b): p = d / n; p.write_text("#!/bin/sh\n" + b + "\n"); p.chmod(0o755)
+        stub("sleep", "exit 0"); stub("systemctl", 'echo "$@" >> %s' % calls); stub("logger", "exit 0")
+        # c1 = the logged-out session still closing (about 90 s), c2 = the greeter
+        stub("loginctl", 'case "$1" in list-sessions) printf "c1 1000 user seat0\\nc2 110 lightdm seat0\\n";; show-session) case "$2:$4" in c1:Class) echo user;; c1:State) echo %s;; c2:Class) echo greeter;; *) echo online;; esac;; esac' % "$STATE1")
+        t = (R / "usr/local/bin/clouddesk-session-guard").read_text().replace("/run/clouddesk-session-guard.stamps", str(d / "st")).replace("while :; do", "for _i in 1 2; do")
+        sc = d / "g.sh"; sc.write_text(t)
+        subprocess.run(["sh", str(sc)], env=dict(os.environ, PATH=str(d) + ":" + os.environ["PATH"], STATE1="closing"), check=True)
+        self.assertIn("restart lightdm", calls.read_text())                # closing session ignored: back to the desktop
+        calls.unlink()
+        subprocess.run(["sh", str(sc)], env=dict(os.environ, PATH=str(d) + ":" + os.environ["PATH"], STATE1="active"), check=True)
+        self.assertFalse(calls.exists())                                   # a really active user session: never touched
     def test_guard_logic_with_stub_commands(self):
         d = Path(tempfile.mkdtemp()); calls = d / "calls"
         def stub(n, b): p = d / n; p.write_text("#!/bin/sh\n" + b + "\n"); p.chmod(0o755)
