@@ -114,7 +114,10 @@ class Link:
         self.seen_ok = True; return out
     def register(self):
         code = f"{secrets.randbelow(10**6):06d}"
-        _, body = self._http("POST", "/machine/register", {"machine_id": self.id["machine_id"], "pair_code": code, "secret": self.id["secret"]})
+        try: _, body = self._http("POST", "/machine/register", {"machine_id": self.id["machine_id"], "pair_code": code, "secret": self.id["secret"]})
+        except urllib.error.HTTPError as exc:
+            if exc.code == 403: raise ValueError("revoked") from None   # the relay refuses a revoked identity at register: same screen as 410 after a reboot
+            raise
         try: rj = json.loads(body or b"{}")
         except ValueError: rj = {}
         already = bool(rj.get("paired"))

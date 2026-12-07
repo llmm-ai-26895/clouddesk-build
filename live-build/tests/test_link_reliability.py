@@ -99,6 +99,17 @@ class T(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as c: self.rel.post("/machine/register", {"machine_id": ident["machine_id"], "pair_code": "123456", "secret": ident["secret"]})
         self.assertEqual(c.exception.code, 403)
 
+    def test_revoked_stick_after_reboot_shows_revoked_not_no_internet(self):
+        l = self.start(); mid = self.pair(); l.stop = True; self.links[0][1].join(5)
+        self.rel.post("/owner/revoke", {"machine_id": mid})
+        real = time.sleep
+        with mock.patch.object(L.time, "sleep", side_effect=lambda s: real(0.05)):
+            l2 = self.start()
+            for _ in range(100):
+                if l2.status.get("relay") == "revoked": break
+                time.sleep(0.05)
+        self.assertEqual(l2.status.get("relay"), "revoked"); self.assertFalse(l2.paired)
+
     def test_backoff_caps_at_15_s_once_the_relay_has_answered(self):
         self.q.stop()
         try:
