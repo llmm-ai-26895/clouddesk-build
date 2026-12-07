@@ -2,7 +2,8 @@
 # Remove packages the agent and the simple desktop do not need. Guarded two ways, and the build FAILS or skips, never silently removes more:
 #  1. every candidate is simulated ALONE; it is purged only when apt would remove nothing but that package (so a candidate that
 #     drags in a metapackage, the terminal or the desktop task is skipped with a message, not purged).
-#  2. a KEEP list of system packages: if a simulation touches one of them the build fails.
+#  2. a KEEP list of system packages: a candidate whose simulation touches one of them is skipped, never purged. The finished image is then
+#     checked by verify-image.sh in CI (the build fails there if a needed package is missing).
 # History: the first version parsed the old "Remv" lines, which apt 3 (Debian 13) no longer prints in a script, so the guard saw an
 # empty list and one purge removed xorg, task-desktop, task-xfce-desktop and xfce4-terminal. The simulation is now parsed from the
 # "The following packages will be REMOVED:" block.
@@ -21,9 +22,11 @@ for p in $WANT; do
     R=$(removed_of "$p") || { echo "slimdown: simulation failed for $p, skipping" >&2; continue; }
     printf '%s\n' "$R" | grep -qx "$p" || { echo "slimdown: simulation does not list $p itself, skipping" >&2; continue; }
     echo "slimdown: $p -> would remove: $(echo $R)"
+    BAD=""
     for r in $R; do
-        for k in $KEEP; do [ "$r" = "$k" ] && { echo "slimdown: REFUSED, purging $p would also remove $r" >&2; exit 1; }; done
+        for k in $KEEP; do [ "$r" = "$k" ] && BAD="$BAD $r"; done
     done
+    [ -z "$BAD" ] || { echo "slimdown: skipping $p, it would also remove protected package(s):$BAD" >&2; continue; }
     OTHERS=$(printf '%s\n' "$R" | grep -vx "$p" || true)
     [ -z "$OTHERS" ] && GO="$GO $p" || echo "slimdown: skipping $p, it would drag in: $(echo $OTHERS)"
 done
