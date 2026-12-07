@@ -17,6 +17,24 @@ class Boot(unittest.TestCase):
         g = (d / "boot/grub/grub.cfg").read_text(); self.assertIn("set timeout=5", g); self.assertNotIn("timeout=-1", g); self.assertEqual(g.count("clouddesk-alt"), 1)
         live = (d / "isolinux/live.cfg").read_text(); self.assertLess(live.index("fran"), live.index("clouddesk-alt")); self.assertIn("menu default", live.split("clouddesk-alt")[0])
         self.assertIn("locales=fr_CA", live.split("clouddesk-alt")[0]); self.assertIn("ar_SA", live.split("clouddesk-alt")[1])
+class Safe(unittest.TestCase):
+    layout = Boot.layout; run_hook = Boot.run_hook
+    def test_safe_entry_added_once_not_default_with_flag(self):
+        d = self.layout(); self.run_hook(d); self.run_hook(d)
+        live = (d / "isolinux/live.cfg").read_text(); g = (d / "boot/grub/grub.cfg").read_text()
+        self.assertEqual(live.count("label clouddesk-safe"), 1); self.assertEqual(g.count("# clouddesk-safe"), 1)
+        safe = live.split("label clouddesk-safe")[1]; self.assertIn("clouddesk.safe=1", safe); self.assertNotIn("menu default", safe); self.assertIn("locales=fr_CA", safe)
+        gs = g.split("# clouddesk-safe")[1]; self.assertIn("clouddesk.safe=1", gs); self.assertIn("Mode sûr", gs)
+        self.assertEqual(live.split("label clouddesk-safe")[0].count("clouddesk.safe"), 0); self.assertEqual(g.split("# clouddesk-safe")[0].count("clouddesk.safe"), 0)  # other entries untouched
+        self.assertIn("menu default", live.split("clouddesk-alt")[0])
+    def test_link_unit_and_script_honour_safe_mode(self):
+        self.assertIn("ConditionKernelCommandLine=!clouddesk.safe", (R / "etc/systemd/system/clouddesk-link.service").read_text())
+        d = Path(tempfile.mkdtemp()); cl = d / "cmdline"; cl.write_text("boot=live quiet clouddesk.safe=1\n"); med = d / "m"; med.mkdir(); (med / "clouddesk-relay.conf").write_text("https://x.invalid\n")
+        r = subprocess.run(["sh", str(R / "usr/local/bin/clouddesk-link")], env=dict(os.environ, CLOUDDESK_CMDLINE=str(cl), CLOUDDESK_MEDIUM_DIR=str(med)), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0); self.assertIn("safe mode", r.stderr)
+        cl.write_text("boot=live quiet\n")
+        r = subprocess.run(["sh", str(R / "usr/local/bin/clouddesk-link")], env=dict(os.environ, CLOUDDESK_CMDLINE=str(cl), CLOUDDESK_MEDIUM_DIR=str(med)), capture_output=True, text=True, timeout=10)
+        self.assertNotIn("safe mode", r.stderr)
 class Guard(unittest.TestCase):
     def test_guard_script_and_unit(self):
         s = R / "usr/local/bin/clouddesk-session-guard"; self.assertEqual(subprocess.run(["sh", "-n", str(s)]).returncode, 0)

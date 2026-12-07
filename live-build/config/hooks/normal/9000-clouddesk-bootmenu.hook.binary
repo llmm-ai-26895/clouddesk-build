@@ -38,6 +38,17 @@ if [ -f "$GRUB" ] && ! grep -q 'clouddesk-alt' "$GRUB"; then
     sed -e '1,2{/^$/d}' -e 's|^menuentry "[^"]*"|menuentry "Démarrer en arabe / ابدأ بالعربية"|' "$GRUB.copy" | retarget >> "$GRUB.new"
     mv "$GRUB.new" "$GRUB"; rm -f "$GRUB.copy"
 fi
+# Safe mode entry: same as the default (French) entry plus clouddesk.safe=1. The team link does not start in this mode (unit condition and script check).
+if [ -f "$CFG" ] && ! grep -q 'clouddesk-safe' "$CFG"; then
+    awk '/^label /{n++} n==1{print}' "$CFG" \
+      | sed -e 's/^label .*/label clouddesk-safe/' -e 's|menu label .*|menu label ^Mode sûr, sans équipe / الوضع الآمن بدون الفريق|' -e '/^[[:space:]]*menu default/d' -e 's|^\([[:space:]]*append[[:space:]].*\)$|\1 clouddesk.safe=1|' > "$CFG.safe"
+    printf '\n' >> "$CFG"; cat "$CFG.safe" >> "$CFG"; rm -f "$CFG.safe"
+fi
+if [ -f "$GRUB" ] && ! grep -q 'clouddesk-safe' "$GRUB"; then
+    awk '/^menuentry /{n++} n==1{print} n==1 && /^}/{exit}' "$GRUB" \
+      | sed -e 's|^menuentry "[^"]*"|menuentry "Mode sûr, sans équipe / الوضع الآمن بدون الفريق"|' -e 's|^\([[:space:]]*linux[[:space:]].*\)$|\1 clouddesk.safe=1|' > "$GRUB.safe"
+    printf '\n# clouddesk-safe\n' >> "$GRUB"; cat "$GRUB.safe" >> "$GRUB"; rm -f "$GRUB.safe"
+fi
 # Plain bilingual labels on the default entry (French stays the default)
 [ -f "$CFG" ] && sed -i -e '0,/menu label \^\?Live system (amd64)$/s||menu label ^Démarrer en français / ابدأ بالفرنسية|' "$CFG" || true
 [ -f "$GRUB" ] && sed -i -e '0,/^menuentry "Live system (amd64)"/s||menuentry "Démarrer en français / ابدأ بالفرنسية"|' "$GRUB" || true

@@ -1,6 +1,6 @@
 # Vérification — CloudDesk Live v7.7-dev (6 décembre 2026)
 
-- `./verify-source.sh` : 250 tests unitaires, syntaxe Python et shell; exécuté aussi par la CI avant chaque build.
+- `./verify-source.sh` : 253 tests unitaires, syntaxe Python et shell; exécuté aussi par la CI avant chaque build.
 - Builds : ISO `lean` construites en CI (runs 47675524423, 47681110293 : releases `v7.6-lean-run9`, `v7.7-dev-run10`); contrôles CI : SHA-256, catalogue El Torito, menus fr_CA/ar_SA avec `persistence`, lien symbolique de `clouddesk-link.service`, bits d'exécution.
 - Non vérifié : démarrage dans QEMU/VM ou sur matériel, Wi-Fi, UEFI/Secure Boot, persistance USB réelle, installation de python3-cryptography confirmée seulement par le journal CI du build suivant.
 
@@ -59,3 +59,4 @@ Rule: every feature is best-effort. When a part is missing the user sees one cle
 - Carte Appareils du réseau / أجهزة الشبكة (L1, lecture seule) : sur un vrai réseau domestique, « Chercher » liste la box, la TV/Chromecast, l’imprimante, une caméra ; rien n’est contacté, aucune action sans « C’est le mien » ; changer de réseau (autre Wi-Fi) efface les « mien » ; sur réseau public ou sans réseau, message clair et aucune recherche.
 - Carte Auto-contrôle / فحص ذاتي : au premier affichage du panneau, cinq points (réseau, disque, mémoire, écran, lien équipe) ; sur un vieux PC (1 à 2 Go), une machine sans Wi-Fi et sans lien configuré, vérifier qu’aucun point ne plante (gris = « Mesure indisponible ») ; une seule photo doit montrer les cinq lignes.
 - Journal par appareil (Résultats-équipe/appareil-<marque>-<modèle>-<date>.txt) : après le premier auto-contrôle, le fichier apparaît dans Résultats-équipe avec le rapport matériel et les cinq points ; un seul fichier par machine et par jour, 30 au plus ; rien n’est envoyé nulle part ; sans clé de sauvegarde ou sans dossier, message clair et pas de plantage.
+- Mode sûr (entrée « Mode sûr, sans équipe / الوضع الآمن بدون الفريق » du menu de démarrage, BIOS et UEFI) : démarre comme le mode français avec clouddesk.safe=1 ; vérifier sur une vraie machine que le bureau et le panneau s’ouvrent, que le lien équipe ne démarre pas (systemctl status clouddesk-link : « condition failed »), que l’auto-contrôle affiche « Mode sûr : lien équipe coupé », et que le démarrage normal ne change pas.

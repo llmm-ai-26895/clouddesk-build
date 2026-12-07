@@ -55,6 +55,7 @@ jobs:
           xorriso -osirrox on -indev "$iso" -extract /isolinux/live.cfg /tmp/menus/live.cfg -extract /boot/grub/grub.cfg /tmp/menus/grub.cfg 2>&1 | tail -3
           grep -n "label\|menu label\|append\|menuentry\|linux" /tmp/menus/live.cfg /tmp/menus/grub.cfg | tee /tmp/clouddesk-menus.txt
           grep -q "locales=fr_CA" /tmp/menus/live.cfg && grep -q "locales=ar_SA" /tmp/menus/live.cfg && grep -q "locales=ar_SA" /tmp/menus/grub.cfg
+          grep -q "clouddesk.safe=1" /tmp/menus/live.cfg && grep -q "clouddesk.safe=1" /tmp/menus/grub.cfg
       - name: Size report and budget
         shell: bash
         run: |

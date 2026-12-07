@@ -98,7 +98,7 @@ class SourceProfileTests(unittest.TestCase):
     def test_documented_test_count_matches_suite(self):
         base=Path(__file__).resolve().parents[1]
         count=sum(len(re.findall(r"^\s*def test_",p.read_text(),re.M)) for p in (base/"tests").glob("test_*.py"))
-        self.assertEqual(count,250)
+        self.assertEqual(count,253)
         for name in ("README.md","VERIFICATION.md"):
             self.assertIn(f"{count} tests unitaires",(base.parent/name).read_text(encoding="utf-8"))
 
@@ -127,4 +127,4 @@ class BootMenuHookTests(unittest.TestCase):
             self.assertEqual((Path(d)/"x/binary/isolinux/live.cfg").read_text().count("locales=ar_SA.UTF-8"),1)
             for f in ("isolinux/live.cfg","boot/grub/grub.cfg"):
                 s=(Path(d)/f).read_text()
-                self.assertEqual(s.count("locales=fr_CA.UTF-8"),1); self.assertEqual(s.count("locales=ar_SA.UTF-8 keyboard-layouts=us,ara,fr"),1)
+                self.assertEqual(s.count("locales=fr_CA.UTF-8"),2); self.assertEqual(s.count("clouddesk.safe=1"),1); self.assertEqual(s.count("locales=ar_SA.UTF-8 keyboard-layouts=us,ara,fr"),1)

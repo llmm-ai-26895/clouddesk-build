@@ -3,6 +3,7 @@ Description=CloudDesk team link (system service: keeps running without the deskt
 After=live-config.service network-online.target NetworkManager.service
 Wants=network-online.target
 ConditionPathExists=/home/user
+ConditionKernelCommandLine=!clouddesk.safe
 [Service]
 User=user
 Group=user

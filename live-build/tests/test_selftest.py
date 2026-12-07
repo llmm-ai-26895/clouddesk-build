@@ -27,6 +27,12 @@ class T(unittest.TestCase):
     def test_link_states(self):
         self.assertEqual(st.check_link({"relay": "ok"})["status"], "green"); self.assertEqual(st.check_link({"relay": "off"})["status"], "orange")
         self.assertEqual(st.check_link({"relay": "boom"})["status"], "red"); self.assertEqual(st.check_link(None)["status"], "grey")
+    def test_safe_mode_shows_link_cut(self):
+        d = Path(tempfile.mkdtemp()); (d / "cmdline").write_text("boot=live clouddesk.safe=1\n")
+        with mock.patch.object(st, "PROC", d): c = st.check_link({"relay": "ok"})
+        self.assertEqual(c["status"], "orange"); self.assertIn("Mode sûr", c["fr"])
+        (d / "cmdline").write_text("boot=live quiet\n")
+        with mock.patch.object(st, "PROC", d): self.assertEqual(st.check_link({"relay": "ok"})["status"], "green")
     def test_run_contains_a_crash_and_has_fr_ar(self):
         with mock.patch.object(st, "check_disk", side_effect=RuntimeError("x")), mock.patch.object(st.net, "health", return_value=H("green")):
             r = st.run({"relay": "ok"})

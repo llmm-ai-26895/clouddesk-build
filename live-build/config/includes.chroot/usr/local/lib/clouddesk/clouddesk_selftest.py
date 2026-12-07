@@ -36,7 +36,12 @@ def check_memory() -> dict:
     fr, ar = f"{avail} Mo libres sur {total} Mo", f"{avail} م.ب متاحة من {total} م.ب"
     return _dot("memory", "green" if avail >= 700 else "orange" if avail >= 300 else "red", fr, ar)
 
+def safe_mode() -> bool:
+    try: return any(t == "clouddesk.safe" or t.startswith("clouddesk.safe=") for t in (PROC / "cmdline").read_text().split())
+    except OSError: return False
+
 def check_link(link: dict | None) -> dict:
+    if safe_mode(): return _dot("link", "orange", "Mode sûr : lien équipe coupé", "الوضع الآمن: رابط الفريق مقطوع")
     if not isinstance(link, dict): return _dot("link", "grey", *GREY)
     r = link.get("relay")
     if r == "ok": return _dot("link", "green", "Lien équipe actif", "رابط الفريق نشط")
