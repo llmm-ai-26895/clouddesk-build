@@ -32,6 +32,9 @@ firmware-atheros
 firmware-brcm80211
 firmware-mediatek
 firmware-misc-nonfree
+firmware-intel-misc
+firmware-libertas
+firmware-ti-connectivity
 parted
 e2fsprogs
 fdisk
