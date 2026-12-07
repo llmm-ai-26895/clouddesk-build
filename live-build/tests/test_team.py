@@ -101,4 +101,18 @@ class Res(unittest.TestCase):
         self.assertEqual(plan("")["why"], "space")
         h = (R / "usr/local/lib/clouddesk/index.html").read_text()
         self.assertIn("const needPart=", h); self.assertIn('p.why==="four"', h); self.assertIn('p.why==="notable"', h); self.assertIn("il en faut 512", h); self.assertIn("M.textContent=p.code===\"needs_partition\"?needPart(p):", h)
+    def test_boot_hook_clones_do_not_duplicate_the_grub_hotkey(self):
+        import tempfile, subprocess
+        hook = Path(__file__).resolve().parents[1] / "config/hooks/normal/9000-clouddesk-bootmenu.hook.binary"
+        d = Path(tempfile.mkdtemp()); (d / "boot/grub").mkdir(parents=True); (d / "isolinux").mkdir()
+        (d / "boot/grub/grub.cfg").write_text('set default=0\nsource /boot/grub/config.cfg\n\n# Live boot\nmenuentry "Live system (amd64)" --hotkey=l {\n\tlinux\t/live/vmlinuz boot=live components quiet locales=fr_CA.UTF-8 keyboard-layouts=us,ca,fr,ara\n\tinitrd\t/live/initrd.img\n}\nmenuentry "Live system (amd64 fail-safe mode)" {\n\tlinux\t/live/vmlinuz boot=live components memtest\n\tinitrd\t/live/initrd.img\n}\n')
+        (d / "isolinux/live.cfg").write_text("label live-amd64\n\tmenu label ^Live system (amd64)\n\tmenu default\n\tlinux /live/vmlinuz\n\tappend boot=live components quiet locales=fr_CA.UTF-8 keyboard-layouts=us,ca,fr,ara\n")
+        (d / "isolinux/isolinux.cfg").write_text("default vesamenu.c32\ntimeout 0\n")
+        r = subprocess.run(["sh", str(hook)], env={"PATH": os.environ["PATH"], "CLOUDDESK_BINARY_DIR": str(d)}, capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stderr)
+        g = (d / "boot/grub/grub.cfg").read_text(); entries = re.findall(r'^menuentry "([^"]*)"([^{]*)\{', g, re.M)
+        names = [e[0] for e in entries]; self.assertEqual(names[0], "Demarrer en francais / Start in French"); self.assertTrue(names[-1].startswith("Mode sur")); self.assertIn("Demarrer en arabe / Start in Arabic", names)
+        self.assertEqual(sum("--hotkey=l" in e[1] for e in entries), 1); self.assertIn("--hotkey=l", entries[0][1])
+        safe = g[g.index("# clouddesk-safe"):]; self.assertIn("clouddesk.safe=1", safe); self.assertNotIn("clouddesk.safe", g[:g.index("# clouddesk-safe")])
+        self.assertIn("set default=0", g); self.assertIn("set timeout=5", g)
+        live = (d / "isolinux/live.cfg").read_text(); self.assertEqual(live.count("menu default"), 1)
 if __name__ == "__main__": unittest.main()

@@ -35,7 +35,7 @@ if [ -f "$GRUB" ] && ! grep -q 'clouddesk-alt' "$GRUB"; then
       inb && /^}/ { inb=0; done=1 }
       END { if (blk!="") printf "\n# clouddesk-alt\n%s", blk > "/dev/stderr" }
     ' "$GRUB" > "$GRUB.new" 2> "$GRUB.copy"
-    sed -e '1,2{/^$/d}' -e 's|^menuentry "[^"]*"|menuentry "Demarrer en arabe / Start in Arabic"|' "$GRUB.copy" | retarget >> "$GRUB.new"
+    sed -e '1,2{/^$/d}' -e 's|^menuentry "[^"]*"|menuentry "Demarrer en arabe / Start in Arabic"|' -e 's/ --hotkey=[A-Za-z0-9]//' "$GRUB.copy" | retarget >> "$GRUB.new"
     mv "$GRUB.new" "$GRUB"; rm -f "$GRUB.copy"
 fi
 # Safe mode entry: same as the default (French) entry plus clouddesk.safe=1. The team link does not start in this mode (unit condition and script check).
@@ -46,7 +46,7 @@ if [ -f "$CFG" ] && ! grep -q 'clouddesk-safe' "$CFG"; then
 fi
 if [ -f "$GRUB" ] && ! grep -q 'clouddesk-safe' "$GRUB"; then
     awk '/^menuentry /{n++} n==1{print} n==1 && /^}/{exit}' "$GRUB" \
-      | sed -e 's|^menuentry "[^"]*"|menuentry "Mode sur, sans equipe / Safe mode, no team"|' -e 's|^\([[:space:]]*linux[[:space:]].*\)$|\1 clouddesk.safe=1|' > "$GRUB.safe"
+      | sed -e 's|^menuentry "[^"]*"|menuentry "Mode sur, sans equipe / Safe mode, no team"|' -e 's/ --hotkey=[A-Za-z0-9]//' -e 's|^\([[:space:]]*linux[[:space:]].*\)$|\1 clouddesk.safe=1|' > "$GRUB.safe"
     printf '\n# clouddesk-safe\n' >> "$GRUB"; cat "$GRUB.safe" >> "$GRUB"; rm -f "$GRUB.safe"
 fi
 # ASCII-only labels: the BIOS (syslinux) font is CP437 and grub has no Arabic shaping, so accents and Arabic would show as garbage. French stays the default.
