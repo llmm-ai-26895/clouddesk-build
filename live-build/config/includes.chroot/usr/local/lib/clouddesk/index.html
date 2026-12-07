@@ -94,7 +94,8 @@ g("sm-lan").addEventListener("toggle",()=>{if(g("sm-lan").open)show()})})();
 function row(c){const p=document.createElement("p");p.style.margin=".25rem 0";const d=document.createElement("span");d.textContent="● ";d.style.color=C[c.status]||C.grey;const t=document.createElement("span");t.textContent=(N[c.key]||"")+" : "+c.fr+" / "+c.ar;p.append(d,t);return p}
 function disp(){const w=screen.width,h=screen.height;return {key:"display",status:!w?"grey":(Math.max(w,h)>=800&&Math.min(w,h)>=600?"green":"orange"),fr:w?w+"×"+h:"Mesure indisponible",ar:w?w+"×"+h:"القياس غير متاح"}}
 async function run(){const L=g("sm-stout");L.textContent="…";try{const d=await (await fetch("/api/selftest",{cache:"no-store"})).json();L.textContent="";const a=d.checks.slice();a.splice(3,0,disp());for(const c of a)L.append(row(c))}catch(_){L.textContent="Mesure indisponible / القياس غير متاح"}}
-g("sm-stbtn").onclick=run;run()})();
+let saved=false;async function logit(){if(saved)return;saved=true;try{const r=await (await fetch("/api/devlog",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({op:"save"})})).json();const q=document.createElement("small");q.textContent=r.message_fr+" / "+r.message_ar;g("sm-stout").append(q)}catch(_){}}
+g("sm-stbtn").onclick=run;run().then(logit)})();
 /* docked panel: open the end window for the logout wrapper inside this browser (one window only), and never be taller than the screen */
 (()=>{if(!document.body.classList.contains("dock"))return;let w=null;
 const fit=()=>{const m=document.querySelector("main"),h=Math.min(window.innerHeight||9999,(screen.availHeight||9999)-4);m.style.maxHeight=h+"px";m.style.overflowY="auto";m.style.minHeight="0"};fit();addEventListener("resize",fit);

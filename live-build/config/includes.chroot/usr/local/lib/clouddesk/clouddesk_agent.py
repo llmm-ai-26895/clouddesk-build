@@ -314,6 +314,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200,json.dumps(rp.run_playbook(payload.get("lang","fr")),ensure_ascii=False).encode()); return
         if pth=="/api/open" and isinstance(payload,dict) and set(payload)=={"name"}:
             code,obj=results_open(payload["name"]); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
+        if pth=="/api/devlog" and payload=={"op":"save"}:
+            import clouddesk_devlog as dl; self._send(200,json.dumps(dl.save(read_link_state()),ensure_ascii=False).encode()); return
         if pth=="/api/lan" and isinstance(payload,dict):
             import clouddesk_lan as ln; code,obj=ln.lan_api(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/device" and isinstance(payload,dict):
