@@ -1,0 +1,9 @@
+[Unit]
+Description=CloudDesk: power button opens the save / erase / cancel menu
+After=systemd-logind.service
+[Service]
+ExecStart=/usr/local/bin/clouddesk-powerkey
+Restart=always
+RestartSec=3
+[Install]
+WantedBy=multi-user.target

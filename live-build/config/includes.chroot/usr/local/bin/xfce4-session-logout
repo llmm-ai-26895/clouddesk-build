@@ -15,9 +15,20 @@ for a in "$@"; do
     esac
 done
 [ -n "$KIND" ] || exec "$REAL" "$@"
-FX=$(command -v firefox-esr || command -v firefox) || exec "$REAL" "$@"
-/usr/local/bin/clouddesk-agent --ensure-server >/dev/null 2>&1 || exec "$REAL" "$@"
 PROFILE="$HOME/.cache/clouddesk-panel"
+/usr/local/bin/clouddesk-agent --ensure-server >/dev/null 2>&1 || exec "$REAL" "$@"
+# Fast path: the docked panel is already running a browser. Leave the request in a file; the panel page opens the end window itself
+# (at most one window: a second click only focuses it). Wait up to 8 s for it to be picked up, else start a browser as before.
+if pgrep -f "clouddesk-panel.*dock=1" >/dev/null 2>&1; then
+    mkdir -p "$PROFILE" 2>/dev/null; printf '%s\n' "$KIND" > "$PROFILE/end-request"
+    n=0; while [ $n -lt 16 ]; do [ -e "$PROFILE/end-request" ] || exit 0; n=$((n + 1)); sleep 0.5; done
+    rm -f "$PROFILE/end-request"
+fi
+# Fallback: one browser start at a time (a lock younger than 60 s means another click is already starting it).
+LOCK=${CLOUDDESK_END_LOCK:-/tmp/clouddesk-end.lock}
+if [ -e "$LOCK" ] && [ $(( $(date +%s) - $(stat -c %Y "$LOCK" 2>/dev/null || echo 0) )) -lt 60 ]; then exit 0; fi
+: > "$LOCK"
+FX=$(command -v firefox-esr || command -v firefox) || exec "$REAL" "$@"
 if [ -d "$PROFILE" ]; then
     "$FX" --profile "$PROFILE" --new-window "http://127.0.0.1:8765/end.html?kind=$KIND" >/dev/null 2>&1 &
 else

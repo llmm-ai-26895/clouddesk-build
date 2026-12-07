@@ -30,6 +30,16 @@ def relay_configured():
         except OSError: pass
     return False
 
+def take_end_request():
+    """The logout wrapper leaves the wanted kind in a file; the docked panel page picks it up (once) and opens the end window itself,
+    inside the browser that is already running (a second browser start takes 20-40 s on one CPU). Only the closed set of kinds is returned."""
+    f=Path(os.environ.get("CLOUDDESK_PANEL_DIR",str(Path.home()/".cache"/"clouddesk-panel")))/"end-request"
+    try:
+        if f.is_symlink() or time.time()-f.stat().st_mtime>30: f.unlink(missing_ok=True); return None
+        k=f.read_text().strip(); f.unlink(missing_ok=True)
+    except OSError: return None
+    return k if k in ("halt","reboot","logout","menu") else None
+
 def read_link_state():
     """Status for the on-screen page. Never contains the machine secret."""
     try: d=json.loads((LINK_STATE/"link-state.json").read_text())
@@ -261,6 +271,7 @@ class Handler(BaseHTTPRequestHandler):
         if path=="/api/persist": self._send(200,json.dumps({"on":persist_on(),**_PERSIST}).encode()); return
         if path=="/api/autonomy":
             import clouddesk_autonomy as au; self._send(200,json.dumps(au.status()).encode()); return
+        if path=="/api/end-pending": self._send(200,json.dumps({"kind":take_end_request()}).encode()); return
         if path=="/api/link": self._send(200,json.dumps(read_link_state()).encode()); return
         if path=="/api/status": self._send(200,json.dumps(make_status(),ensure_ascii=False).encode()); return
         self._send(404,b'{"error":"not found"}')
