@@ -44,7 +44,7 @@ def read_link_state():
     """Status for the on-screen page. Never contains the machine secret."""
     try: d=json.loads((LINK_STATE/"link-state.json").read_text())
     except (OSError,ValueError): return {"relay":"not started" if relay_configured() else "off","pair_code":None,"actions":[],"linked":False}
-    return {k:d.get(k) for k in ("relay","linked","pair_code","since","actions","t","error")}
+    return {k:d.get(k) for k in ("relay","linked","pair_code","since","actions","t","error","queued")}
 
 def request_link_stop():
     try:

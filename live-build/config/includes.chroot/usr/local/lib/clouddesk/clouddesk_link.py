@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clouddesk_admin_core as core
 import clouddesk_admin_tools as tools
 import clouddesk_autonomy as autonomy
+import clouddesk_outbox as outbox
 from clouddesk_admin_core import audit
 
 FRESH_SECONDS = 120
@@ -143,14 +144,19 @@ class Link:
                 if not self.paired:
                     self.check_paired(); self.write_status(relay="ok")
                     if not self.paired: time.sleep(3); continue
+                if outbox.pending(): outbox.flush(lambda r: self._http("POST", "/machine/result", r)); self.write_status(queued=0)
                 code, body = self._http("GET", f"/machine/poll?id={self.id['machine_id']}&wait={self.wait}", timeout=self.wait + 15)
                 fails = 0; self.write_status(relay="ok"); self.flush_outbox()
                 if code == 200:
-                    resp = self.handle(json.loads(body)); self._http("POST", "/machine/result", resp)
+                    resp = self.handle(json.loads(body))
+                    try: self._http("POST", "/machine/result", resp)
+                    except OSError as exc:
+                        if getattr(exc, "code", None) not in outbox.DROP_CODES: outbox.add(resp); self.write_status(queued=outbox.pending())
+                        raise
             except (urllib.error.URLError, OSError, ValueError) as exc:
                 fails += 1; self.write_status(relay="down", error=str(exc)[:80])
                 time.sleep(backoff_delay(fails))   # 2 s growing to 60 s with jitter; any success resets it
-        self.write_status(relay="stopped"); audit("link_stopped")
+        outbox.clear(); self.write_status(relay="stopped", queued=0); audit("link_stopped")
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(); p.add_argument("--relay", required=True); p.add_argument("--pubkey", required=True, help="base64 raw Ed25519 public key of the relay (pinned)"); p.add_argument("--wait", type=int, default=20)

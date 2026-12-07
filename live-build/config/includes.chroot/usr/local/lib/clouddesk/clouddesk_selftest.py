@@ -43,7 +43,8 @@ def safe_mode() -> bool:
 def check_link(link: dict | None) -> dict:
     if safe_mode(): return _dot("link", "orange", "Mode sûr : lien équipe coupé", "الوضع الآمن: رابط الفريق مقطوع")
     if not isinstance(link, dict): return _dot("link", "grey", *GREY)
-    r = link.get("relay")
+    r = link.get("relay"); q = link.get("queued")
+    if isinstance(q, int) and not isinstance(q, bool) and q > 0 and r != "ok": return _dot("link", "orange", f"Réseau coupé : {min(q, 10)} résultat(s) en attente", f"الشبكة مقطوعة: {min(q, 10)} نتيجة في الانتظار")
     if r == "ok": return _dot("link", "green", "Lien équipe actif", "رابط الفريق نشط")
     if r in ("off", None): return _dot("link", "orange", "Lien équipe non configuré", "رابط الفريق غير مُعدّ")
     if r == "not started": return _dot("link", "orange", "Lien équipe en démarrage", "رابط الفريق قيد البدء")
