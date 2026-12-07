@@ -1,6 +1,6 @@
 # Vérification — CloudDesk Live v7.7-dev (6 décembre 2026)
 
-- `./verify-source.sh` : 212 tests unitaires, syntaxe Python et shell; exécuté aussi par la CI avant chaque build.
+- `./verify-source.sh` : 232 tests unitaires, syntaxe Python et shell; exécuté aussi par la CI avant chaque build.
 - Builds : ISO `lean` construites en CI (runs 47675524423, 47681110293 : releases `v7.6-lean-run9`, `v7.7-dev-run10`); contrôles CI : SHA-256, catalogue El Torito, menus fr_CA/ar_SA avec `persistence`, lien symbolique de `clouddesk-link.service`, bits d'exécution.
 - Non vérifié : démarrage dans QEMU/VM ou sur matériel, Wi-Fi, UEFI/Secure Boot, persistance USB réelle, installation de python3-cryptography confirmée seulement par le journal CI du build suivant.
 
@@ -56,3 +56,4 @@ Rule: every feature is best-effort. When a part is missing the user sees one cle
 - Devices card (D1, read-only): on a VM with no USB bus the card says "Détection indisponible / الكشف غير متاح"; with USB passthrough a stick, an Arduino or a phone shows by class with VID:PID; the boot stick never gets a "mine" button; unplug then replug needs a new tap; device_info is refused before the tap.
 - Pressing Stop during any of the above stops work without a crash.
 - Carte Réseau / الشبكة (N1, lecture seule) : sur du vrai matériel, vérifier la ligne verte/orange/rouge avec Wi-Fi, avec câble, sans réseau et sans carte Wi-Fi (message clair, jamais d’écran vide), et que « Mesurer » ne sonde pas plus d’une fois par 30 s.
+- Carte Appareils du réseau / أجهزة الشبكة (L1, lecture seule) : sur un vrai réseau domestique, « Chercher » liste la box, la TV/Chromecast, l’imprimante, une caméra ; rien n’est contacté, aucune action sans « C’est le mien » ; changer de réseau (autre Wi-Fi) efface les « mien » ; sur réseau public ou sans réseau, message clair et aucune recherche.
