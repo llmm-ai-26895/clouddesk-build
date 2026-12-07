@@ -82,4 +82,12 @@ class Res(unittest.TestCase):
         self.assertIn('id="sm-savemsg"', h); self.assertLess(h.index('id="sm-save-b"'), h.index('id="sm-savemsg"')); self.assertLess(h.index('id="sm-savemsg"'), h.index('id="sm-more"'))
         self.assertNotIn('g("sm-msg")', handler); self.assertIn("Vérification de la clé", handler); self.assertIn("needs_partition", handler); self.assertIn("B.disabled=false", handler)
         self.assertIn('g("sm-savemsg").textContent=(p.state==="done"', h)
+    def test_default_browser_is_preset_with_ids_that_exist(self):
+        root = Path(__file__).resolve().parents[1] / "config/includes.chroot/etc/xdg"
+        rc = (root / "xfce4/helpers.rc").read_text()
+        # exo-open needs a helper ID from xfce4-helpers (debian-sensible-browser runs sensible-browser -> x-www-browser -> firefox-esr). The old value firefox-esr is not a helper ID, so exo-open asked the person to pick a browser.
+        self.assertIn("WebBrowser=debian-sensible-browser\n", rc); self.assertNotIn("WebBrowser=firefox-esr", rc)
+        m = (root / "mimeapps.list").read_text()
+        for k in ("x-scheme-handler/http", "x-scheme-handler/https", "text/html"): self.assertIn(k + "=firefox-esr.desktop\n", m)
+        self.assertIn("sensible-utils", (root.parents[3] / "verify-image.sh").read_text())
 if __name__ == "__main__": unittest.main()

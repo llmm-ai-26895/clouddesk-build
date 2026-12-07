@@ -5,7 +5,7 @@
 set -eu
 PK=${1:?package list}; R=${2:?rootfs dir}; HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 fail() { echo "verify-image: FAIL: $*" >&2; exit 1; }
-for p in user-setup sudo live-config live-boot lightdm lightdm-gtk-greeter xfce4-session xfce4-terminal task-xfce-desktop network-manager wpasupplicant firefox-esr ntfs-3g xdg-utils python3-cryptography; do
+for p in user-setup sudo live-config live-boot lightdm lightdm-gtk-greeter xfce4-session xfce4-terminal task-xfce-desktop network-manager wpasupplicant firefox-esr ntfs-3g xdg-utils sensible-utils python3-cryptography; do
     awk -v p="$p" '{ if ($1 == p) f = 1 } END { exit !f }' "$PK" || fail "package $p is not in the image"
 done
 USER=$(sed -n 's/.*bootappend-live "[^"]*username=\([A-Za-z0-9_-]*\).*/\1/p' "$HERE/build-iso.sh" | head -n1)
