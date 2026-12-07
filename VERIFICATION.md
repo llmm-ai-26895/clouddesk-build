@@ -1,6 +1,6 @@
 # Vérification — CloudDesk Live v7.7-dev (6 décembre 2026)
 
-- `./verify-source.sh` : 292 tests unitaires, syntaxe Python et shell; exécuté aussi par la CI avant chaque build.
+- `./verify-source.sh` : 300 tests unitaires, syntaxe Python et shell; exécuté aussi par la CI avant chaque build.
 - Builds : ISO `lean` construites en CI (runs 47675524423, 47681110293 : releases `v7.6-lean-run9`, `v7.7-dev-run10`); contrôles CI : SHA-256, catalogue El Torito, menus fr_CA/ar_SA avec `persistence`, lien symbolique de `clouddesk-link.service`, bits d'exécution.
 - Non vérifié : démarrage dans QEMU/VM ou sur matériel, Wi-Fi, UEFI/Secure Boot, persistance USB réelle, installation de python3-cryptography confirmée seulement par le journal CI du build suivant.
 
@@ -63,3 +63,4 @@ Rule: every feature is best-effort. When a part is missing the user sees one cle
 - File d’attente hors ligne (résultats de l’équipe) : couper le réseau juste après qu’une demande de l’équipe a été exécutée (par exemple pendant un « apt_upgrade » simulé) ; au retour du réseau le résultat est renvoyé une fois, la demande n’est jamais rejouée ; le point « Lien équipe » affiche « Réseau coupé : N résultat(s) en attente » ; le bouton Stop vide la file.
 - Aperçu local (carte « Aperçu / معاينة ») : mettre un index.html de test dans Résultats-équipe/apercu/ (avec un script qui tente fetch vers 127.0.0.1:8765, vers un site externe, lit document.cookie et essaie de changer window.top.location). Attendu : tout échoue, la page reste dans le cadre, « Fermer l’aperçu » et le bouton Arrêter ferment le serveur, 30 min sans requête le ferme, un port 8770 déjà pris donne « Impossible de démarrer l’aperçu ». Non testé sur un vrai navigateur dans la source.
 - Réglages (bouton « Sauvegarder mes réglages ») : un clic crée Résultats-équipe/reglages-<id>-<date>.json (langue, clavier, persistance, autonomie, mode sûr, classe de RAM, points de l’auto-contrôle). Vérifier à la main : aucun jeton, code, mot de passe, SSID, MAC, numéro de série. Rien n’est envoyé; aucun code de restauration n’existe.
+- Vue des étapes (carte Activité) : lignes en français/arabe sans noms d’outils bruts, ligne « En ce moment », bouton Arrêter l’équipe dans la carte. Auto-contrôle, ligne Écran : doit afficher la vraie taille (ex. 1024×768) dans l’ordre largeur×hauteur, aussi en arabe; noter la valeur affichée et la vraie résolution.

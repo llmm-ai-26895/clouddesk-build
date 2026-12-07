@@ -269,7 +269,7 @@ class Handler(BaseHTTPRequestHandler):
             import clouddesk_session_end as se; self._send(200,json.dumps(se.state(),ensure_ascii=False).encode()); return
         if path=="/api/chat": self._send(200,json.dumps(chat_log()).encode()); return
         if path=="/api/activity":
-            import clouddesk_admin_core as core; self._send(200,json.dumps(core.activity_list(20),ensure_ascii=False).encode()); return
+            import clouddesk_steps as stp; self._send(200,json.dumps(stp.view(20),ensure_ascii=False).encode()); return
         if path=="/api/results": self._send(200,json.dumps(results_list(),ensure_ascii=False).encode()); return
         if path=="/api/persist": self._send(200,json.dumps({"on":persist_on(),**_PERSIST}).encode()); return
         if path=="/api/autonomy":
