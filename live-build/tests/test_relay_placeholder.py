@@ -9,7 +9,9 @@ class T(unittest.TestCase):
                 try: t = p.read_text(errors="ignore")
                 except OSError: continue
                 if p.name == "test_relay_placeholder.py": continue
+                if p.name in ("directory-relay-url", "directory.json"): continue   # public repo files of the signed directory, never copied into the image (checked below)
                 self.assertNotIn("team-agent.llmm26895-ai", t, str(p))
+        bi = (B / "build-iso.sh").read_text(); self.assertIn("for f in directory-url directory-root;", bi); self.assertNotIn("directory-relay-url", bi); self.assertNotIn("directory.json", bi)
         c = [l for l in (R / "etc/clouddesk/relay.conf").read_text().splitlines() if l.strip() and not l.startswith("#")]
         self.assertEqual(c, [])
     def run_link(self, med_text=None, etc_text=None):

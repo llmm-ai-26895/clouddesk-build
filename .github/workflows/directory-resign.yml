@@ -3,9 +3,8 @@ name: Re-sign relay directory
 # Daily. Holds ONLY the short-lived SIGNING key (secret DIRECTORY_SIGNER_KEY) and its root-signed certificate (DIRECTORY_CERT, public). The ROOT key is never here.
 # No pull_request / push trigger: nothing from outside can run this job. Output: directory.json (valid 47 h, seq = UTC epoch at signing).
 on:
-  # DISABLED until the root-key ceremony: re-enable by restoring the two lines below.
-  # schedule:
-  #   - cron: "17 4 * * *"
+  schedule:
+    - cron: "17 4 * * *"
   workflow_dispatch:
 
 permissions:
@@ -27,13 +26,12 @@ jobs:
       - name: Sign directory
         env:
           SIGNER_KEY: ${{ secrets.DIRECTORY_SIGNER_KEY }}
-          DIRECTORY_CERT: ${{ secrets.DIRECTORY_CERT }}
         run: |
           set -eu
           umask 077
-          test -s live-build/directory-root && test -s live-build/directory-relay-url
+          test -s live-build/directory-root && test -s live-build/directory-cert.json && test -s live-build/directory-relay-url
           printf '%s\n' "$SIGNER_KEY" > "$RUNNER_TEMP/signer.key"
-          printf '%s' "$DIRECTORY_CERT" > "$RUNNER_TEMP/cert.json"
+          cp live-build/directory-cert.json "$RUNNER_TEMP/cert.json"   # the certificate is public (root-signed, 30 days)
           python3 live-build/tools/directory_sign.py sign --signer "$RUNNER_TEMP/signer.key" --cert "$RUNNER_TEMP/cert.json" \
             --root-pub "$(head -n1 live-build/directory-root)" --relay-url "$(head -n1 live-build/directory-relay-url)" \
             --seq auto --hours 47 --out directory.json
