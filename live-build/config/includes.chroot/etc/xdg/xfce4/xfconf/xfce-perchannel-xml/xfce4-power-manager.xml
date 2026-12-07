@@ -9,8 +9,5 @@
     <property name="lid-action-on-battery" type="uint" value="0"/>
     <property name="inactivity-on-ac" type="uint" value="14"/>
     <property name="inactivity-on-battery" type="uint" value="14"/>
-    <!-- Critical battery: warn only. 0 = do nothing (no suspend, hibernate or shutdown that would cut the team link). To get a clean shutdown instead, set this to 3. -->
-    <property name="critical-power-action" type="uint" value="0"/>
-    <property name="general-notification" type="bool" value="true"/>
   </property>
 </channel>
