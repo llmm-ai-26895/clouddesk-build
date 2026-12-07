@@ -41,6 +41,7 @@ geom() {
 }
 place() {
     geom
+    xfconf-query -c xfwm4 -p /general/prevent_focus_stealing -n -t bool -s true 2>/dev/null || true   # a window opened by the AI does not take the keyboard from the person typing
     xfconf-query -c xfwm4 -p /general/margin_right -n -t int -s "$PW" 2>/dev/null || true
     n=0
     while [ $n -lt 60 ]; do

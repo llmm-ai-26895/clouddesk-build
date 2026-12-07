@@ -32,6 +32,26 @@ class T(unittest.TestCase):
     def test_no_new_tool_after_stop(self):
         l = L.Link("https://x.invalid", PUB); l.set_paired(fresh=True, grant_until=None)
         (core.STATE / "link-stop").write_text("1"); self.assertEqual(l.handle(req("s1"))["error"], "stopped")
+    def test_pause_blocks_new_actions_but_not_chat_and_resume_restores(self):
+        l = L.Link("https://x.invalid", PUB); l.set_paired(fresh=True, grant_until=None); pf = core.STATE / "link-pause"; pf.unlink(missing_ok=True)
+        pf.write_text("1")
+        try:
+            self.assertEqual(l.handle(req("pa1"))["error"], "paused")
+            self.assertEqual(l.handle(req("pa2", "chat"))["result"], "ok")                 # the person can still talk to the team
+            pf.unlink(); self.assertNotIn("error", l.handle(req("pa3")))
+        finally: pf.unlink(missing_ok=True)
+    def test_one_action_at_a_time_and_running_state_shown_then_cleared(self):
+        l = L.Link("https://x.invalid", PUB); l.set_paired(fresh=True, grant_until=None); seen = []; inside = []
+        def slow(name, args): seen.append(json.loads((core.STATE / "link-state.json").read_text()).get("running")); inside.append(l.action_lock.locked()); return "ok"
+        l.call_tool = slow
+        l.handle(req("r1")); self.assertEqual(seen, ["system_status"]); self.assertEqual(inside, [True])
+        self.assertIsNone(json.loads((core.STATE / "link-state.json").read_text()).get("running")); self.assertFalse(l.action_lock.locked())
+    def test_pause_is_local_only_and_focus_stealing_is_prevented(self):
+        R = Path(__file__).resolve().parents[1] / "config/includes.chroot/usr/local"
+        self.assertNotIn("pause", " ".join(L.tools.TOOLS))                                 # no remote tool can pause or resume
+        a = (R / "lib/clouddesk/clouddesk_agent.py").read_text(); self.assertIn('("pause_ai","resume_ai")', a); self.assertIn('o["paused"]', a)
+        self.assertIn("prevent_focus_stealing -n -t bool -s true", (R / "bin/clouddesk-dock").read_text())
+        h = (R / "lib/clouddesk/index.html").read_text(); self.assertIn('id="sm-pause"', h); self.assertIn("L’IA exécute", h)
     def test_stop_ends_running_command_quickly(self):
         threading.Timer(0.6, core.STOP.set).start(); t0 = time.time()
         r = core.run(["sleep", "30"], 60); self.assertEqual(r.get("error"), "stopped"); self.assertLess(time.time() - t0, 6)

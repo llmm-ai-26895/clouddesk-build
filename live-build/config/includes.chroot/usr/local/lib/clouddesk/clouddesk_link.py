@@ -8,7 +8,7 @@ tools in clouddesk_admin_tools run; there is no shell. Status for the on-screen 
 Stop: create the file `link-stop` in the state dir (the on-screen Stop button does this) or send SIGTERM.
 """
 from __future__ import annotations
-import argparse, base64, hashlib, hmac, http.client, io, json, os, random, secrets, signal, sys, time, urllib.parse, urllib.request, urllib.error
+import argparse, base64, hashlib, hmac, http.client, io, json, os, random, secrets, signal, sys, threading, time, urllib.parse, urllib.request, urllib.error
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clouddesk_admin_core as core
@@ -103,7 +103,7 @@ class Link:
         self.relay, self.wait, self.id = relay.rstrip("/"), wait, load_identity()
         self.paired = False; self.fresh = False; self.v = Verifier(load_pubkey(pubkey_b64), verifier_clock, lambda: self.paired)
         self.status = {"relay": "connecting", "linked": False, "pair_code": None, "since": None, "actions": []}
-        self.stop = False; self.conn = _Conn(self.relay)
+        self.stop = False; self.conn = _Conn(self.relay); self.action_lock = threading.Lock()
     def write_status(self, **kw):
         self.status.update(kw); self.status["t"] = time.time()
         tmp = state_dir() / "link-state.json.tmp"; tmp.write_text(json.dumps(self.status)); os.replace(tmp, state_dir() / "link-state.json")
@@ -143,8 +143,12 @@ class Link:
                 f.write(json.dumps({"t": time.time(), "text": str(req.get("args", {}).get("text", ""))[:2000]}, ensure_ascii=False) + "\n")
             audit("chat_in", id=req["id"]); return {"id": req["id"], "result": "ok"}
         if core.stop_requested(): audit("link_rejected", reason="stopped", id=str(req.get("id"))[:40]); return {"id": req.get("id"), "error": "stopped"}
+        if (state_dir() / "link-pause").exists(): audit("link_rejected", reason="paused", id=str(req.get("id"))[:40]); return {"id": req.get("id"), "error": "paused"}   # the person at the keyboard paused the AI: chat still flows, no new action runs
         audit("link_request", id=req["id"], tool=req["tool"])
-        out = self.call_tool(req["tool"], req.get("args", {}))
+        with self.action_lock:   # one action at a time: two tools never touch the desktop together
+            self.write_status(running=req["tool"])
+            try: out = self.call_tool(req["tool"], req.get("args", {}))
+            finally: self.write_status(running=None)
         a = self.status["actions"]; a.append({"t": time.strftime("%H:%M:%S"), "tool": req["tool"]}); del a[:-5]
         self.write_status(); return {"id": req["id"], "result": out}
     def call_tool(self, name: str, args: dict) -> str:

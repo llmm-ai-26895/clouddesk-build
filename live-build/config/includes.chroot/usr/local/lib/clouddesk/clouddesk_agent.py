@@ -58,7 +58,7 @@ def read_link_state():
     """Status for the on-screen page. Never contains the machine secret."""
     try: d=json.loads((LINK_STATE/"link-state.json").read_text())
     except (OSError,ValueError): return {"relay":"not started" if relay_configured() else "off","pair_code":None,"actions":[],"linked":False}
-    return {k:d.get(k) for k in ("relay","linked","pair_code","since","actions","t","error","queued")}
+    o={k:d.get(k) for k in ("relay","linked","pair_code","since","actions","t","error","queued","running")}; o["paused"]=(LINK_STATE/"link-pause").exists(); return o
 
 def request_link_stop():
     try:
@@ -389,6 +389,20 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200,b'{"ok":true,"message":"Persistence tool opened in a terminal: type the disk name to confirm"}'); return
         if action=="stop_link":
             ok=request_link_stop(); self._send(200 if ok else 500,json.dumps({"ok":ok,"message":"Link stopped" if ok else "Could not stop link"}).encode()); return
+        if action in ("pause_ai","resume_ai"):   # local only (token + same origin): never a remote tool
+            try:
+                f=LINK_STATE/"link-pause"
+                if action=="pause_ai":
+                    LINK_STATE.mkdir(mode=0o700,parents=True,exist_ok=True); f.touch(mode=0o600)
+                    try:
+                        import clouddesk_person as _pn; _pn.cancel("pause_button")
+                    except Exception: pass
+                    try:
+                        import clouddesk_preview as _pv; _pv.stop("pause_button")
+                    except Exception: pass
+                else: f.unlink(missing_ok=True)
+            except OSError: self._send(500,b'{"error":"Could not change the pause"}'); return
+            self._send(200,json.dumps({"ok":True,"paused":action=="pause_ai","message":"AI paused" if action=="pause_ai" else "AI resumed"}).encode()); return
         if action=="stop_local_server":
             self._send(200,b'{"ok":true,"message":"Local dashboard stopped"}')
             threading.Thread(target=self.server.shutdown,daemon=True).start(); return
