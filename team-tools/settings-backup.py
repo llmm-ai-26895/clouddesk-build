@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Team-side settings backup (local output only; no upload, no restore code).
+"""Team-side settings backup (local output only; no upload, no restore code; upload is the separate settings-upload.py).
 usage: settings-backup.py IN_DIR KEY_FILE OUT_DIR
 IN_DIR is staged by the team and may hold ONLY these paths (anything else is ignored, never read):
   schedules.json, roster.json (device names only), workflows/*.yml, docs/*.md, devices/reglages-*.json (CloudDesk settings files)

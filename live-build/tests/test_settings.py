@@ -67,4 +67,45 @@ class T(unittest.TestCase):
     def test_script_has_no_upload_and_no_restore(self):
         s = (TT / "settings-backup.py").read_text()
         for bad in ("urllib", "requests", "socket", "curl", "extractall", "tarfile.open(fileobj=io.BytesIO(enc", "def restore", "git "): self.assertNotIn(bad, s)
+
+class U(unittest.TestCase):
+    def load(self):
+        sp = importlib.util.spec_from_file_location("su", TT / "settings-upload.py"); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m); return m
+    def arch(self, names=("settings-2026-12-07-aaaaaaaa.tgz.enc",), head=b"Salted__"):
+        d = Path(tempfile.mkdtemp())
+        for n in names: (d / n).write_bytes(head + b"x" * 20)
+        (d / "reglages-x.json").write_text("{}"); (d / "settings-2026-12-07-bbbbbbbb.tgz.enc.bak").write_text("Salted__")
+        return d
+    def fake(self, private=(True, True), remote=()):
+        calls = []; seq = list(private)
+        class H:
+            def __init__(s, t): calls.append(("tok", t))
+            def create(s, r): calls.append(("create", r))
+            def is_private(s, r): return seq.pop(0) if seq else True
+            def list(s, r): return list(remote) + [c[1] for c in calls if c[0] == "put"]
+            def put(s, r, p): calls.append(("put", p.name))
+            def delete(s, r, n): calls.append(("del", n))
+        return H, calls
+    def test_uploads_only_encrypted_and_verifies_private(self):
+        su = self.load(); H, calls = self.fake(); tok = Path(tempfile.mkdtemp()) / "t"; tok.write_text("fake-token")
+        self.assertEqual(su.main(["x", str(self.arch()), str(tok)], H), 0)
+        self.assertEqual([c for c in calls if c[0] == "put"], [("put", "settings-2026-12-07-aaaaaaaa.tgz.enc")])
+    def test_refuses_when_not_private(self):
+        su = self.load()
+        for seq in ((False,), (True, False)):
+            H, calls = self.fake(private=seq); tok = Path(tempfile.mkdtemp()) / "t"; tok.write_text("t")
+            self.assertEqual(su.main(["x", str(self.arch()), str(tok)], H), 1)
+            if seq == (False,): self.assertFalse([c for c in calls if c[0] == "put"])
+    def test_skips_plain_and_bad_names_and_bad_id(self):
+        su = self.load(); H, calls = self.fake(); tok = Path(tempfile.mkdtemp()) / "t"; tok.write_text("t")
+        self.assertEqual(su.main(["x", str(self.arch(head=b"PLAINTXT")), str(tok)], H), 1); self.assertFalse([c for c in calls if c[0] == "put"])
+        self.assertEqual(su.main(["x", str(self.arch()), str(tok), "../evil"], H), 1); self.assertEqual(su.main(["x"], H), 1)
+    def test_retention_14(self):
+        su = self.load(); names = [f"settings-2026-01-{n:02d}-aaaa{n:04d}.tgz.enc" for n in range(1, 17)]
+        keep, drop = su.retention(names); self.assertEqual(len(keep), 14); self.assertEqual(len(drop), 2); self.assertEqual(drop[-1], names[0])
+        H, calls = self.fake(remote=names); tok = Path(tempfile.mkdtemp()) / "t"; tok.write_text("t")
+        self.assertEqual(su.main(["x", str(self.arch()), str(tok)], H), 0); self.assertEqual(len([c for c in calls if c[0] == "del"]), 3)
+    def test_token_never_printed_and_no_shell(self):
+        su = self.load(); s = (TT / "settings-upload.py").read_text()
+        for bad in ("subprocess", "os.system", "print(tok", "print(token", "extractall", "def restore"): self.assertNotIn(bad, s)
 if __name__ == "__main__": unittest.main()
