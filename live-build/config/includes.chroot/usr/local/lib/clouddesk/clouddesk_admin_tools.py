@@ -149,6 +149,8 @@ import clouddesk_operator as _op
 device_inventory, device_metrics = _op.device_inventory, _op.device_metrics
 import clouddesk_devices as _dv
 device_list, device_info = _dv.device_list, _dv.device_info
-TOOLS = {f.__name__: f for f in (system_status, device_inventory, device_metrics, device_list, device_info, network_status, service_status, apt_install, apt_upgrade,
+import clouddesk_net as _nt
+net_health, net_outages, net_flows = _nt.net_health, _nt.net_outages, _nt.net_flows
+TOOLS = {f.__name__: f for f in (system_status, device_inventory, device_metrics, device_list, device_info, net_health, net_outages, net_flows, network_status, service_status, apt_install, apt_upgrade,
          rollback_last_package_change, pip_install, network_change, network_confirm_health, read_audit_log,
          workspace_list, workspace_read_file, workspace_write_file)}
