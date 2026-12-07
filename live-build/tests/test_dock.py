@@ -77,4 +77,12 @@ class Dock(unittest.TestCase):
         self.assertEqual(subprocess.run(["sh", str(sc)], env=env, timeout=20).returncode, 0)
         # the initial placement still reports Width 341 (== PW) so no enlargement branch; only the 6 initial placements
         self.assertEqual(log.read_text().count("-e 0,1025,0,341,768"), 6)
+    def test_chat_is_pinned_in_the_dock_and_plain_text(self):
+        h = (R / "usr/local/lib/clouddesk/index.html").read_text()
+        for i in ('id="dk-chat"', 'id="dk-log"', 'id="dk-msg"', 'id="dk-form"'): self.assertIn(i, h)
+        self.assertIn("body.dock #dk-chat{display:flex!important", h); self.assertIn("position:fixed", h)
+        self.assertNotIn("autofocus", h)                                  # the chat never grabs the keyboard by itself
+        js = h.split('$("dk-form").onsubmit')[1].split("\n")[0]; cr = h.split("async function chatRefresh")[1].split("\n")[0]
+        self.assertNotIn("innerHTML", js + cr); self.assertIn("e.textContent=m.text", cr)   # team text is shown as plain text only
+        self.assertIn('"/api/chat"', js); self.assertIn("Bearer", js)       # same local, token-bound endpoint as the console
 if __name__ == "__main__": unittest.main()
