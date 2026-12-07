@@ -28,6 +28,7 @@ user_pref("dom.disable_open_during_load", false);
 JS
 cat > "$PROFILE/chrome/userChrome.css" <<'CSS'
 #nav-bar, #TabsToolbar, #toolbar-menubar, #PersonalToolbar, #titlebar { visibility: collapse !important; }
+#main-window { min-width: 0 !important; min-height: 0 !important; }   /* Firefox keeps a ~450 px minimum window width otherwise, wider than the panel and over the bottom dock icons */
 CSS
 size() { xrandr 2>/dev/null | awk '/\*/{split($1,a,"x"); print a[1], a[2]; exit}'; }
 geom() {
@@ -55,6 +56,12 @@ place() {
                 k=$((k + 1)); sleep 1
             done
             wmctrl -i -r "$ID" -b add,above,skip_taskbar,skip_pager,sticky 2>/dev/null || true
+            # If the window is still wider than asked (the browser enforced a minimum), follow its real width: move it flush right and give the window manager the real margin, so windows and dock clicks stay clear of it.
+            AW=$(xwininfo -id "$ID" 2>/dev/null | awk '/Width:/{print $2; exit}')
+            if [ -n "$AW" ] && [ "$AW" -gt "$PW" ] 2>/dev/null && [ "$AW" -lt "$W" ] 2>/dev/null; then
+                xfconf-query -c xfwm4 -p /general/margin_right -n -t int -s "$AW" 2>/dev/null || true
+                wmctrl -i -r "$ID" -e "0,$((W - AW)),$PY,$AW,$PH" 2>/dev/null || true
+            fi
             return 0
         fi
         n=$((n + 1)); sleep 1
