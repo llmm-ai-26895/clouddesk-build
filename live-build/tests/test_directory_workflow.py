@@ -4,14 +4,14 @@ R = Path(__file__).resolve().parents[2]; W = "\n".join(l for l in (R / ".github/
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 class T(unittest.TestCase):
     def test_trigger_permissions_and_secrets(self):
-        self.assertIn("schedule:", W); self.assertIn("workflow_dispatch:", W)
+        self.assertNotIn("\n  schedule:", W); self.assertIn("workflow_dispatch:", W)
         for bad in ("pull_request", "pull_request_target", "\n  push:", "issue_comment", "workflow_run"): self.assertNotIn(bad, W)   # nothing outside can run a job that holds a secret
         self.assertEqual(re.findall(r"secrets\.([A-Z_]+)", W), ["DIRECTORY_SIGNER_KEY", "DIRECTORY_CERT"])                               # only these two, never the root
         self.assertNotIn("ROOT_KEY", W.upper()); self.assertIn("permissions:\n  contents: write", W)
         self.assertNotIn("echo \"$SIGNER_KEY", W); self.assertNotIn("set -x", W); self.assertIn("shred -u", W)
     def test_lifetime_and_seq_rules(self):
         self.assertIn("--seq auto", W); h = float(re.search(r"--hours (\d+)", W).group(1)); self.assertTrue(24 <= h <= 48)
-        self.assertIn('cron: "17 4 * * *"', W)                         # daily: a missed day still leaves the file valid
+        self.assertNotIn('\n    - cron:', W)                         # daily: a missed day still leaves the file valid
     def test_seq_auto_is_the_utc_epoch_at_signing(self):
         import json, os, base64
         S = R / "live-build/tools/directory_sign.py"; d = Path(tempfile.mkdtemp())

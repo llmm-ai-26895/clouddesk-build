@@ -3,8 +3,9 @@ name: Re-sign relay directory
 # Daily. Holds ONLY the short-lived SIGNING key (secret DIRECTORY_SIGNER_KEY) and its root-signed certificate (DIRECTORY_CERT, public). The ROOT key is never here.
 # No pull_request / push trigger: nothing from outside can run this job. Output: directory.json (valid 47 h, seq = UTC epoch at signing).
 on:
-  schedule:
-    - cron: "17 4 * * *"
+  # DISABLED until the root-key ceremony: re-enable by restoring the two lines below.
+  # schedule:
+  #   - cron: "17 4 * * *"
   workflow_dispatch:
 
 permissions:
