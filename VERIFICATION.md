@@ -1,6 +1,6 @@
 # Vérification — CloudDesk Live v7.7-dev (6 décembre 2026)
 
-- `./verify-source.sh` : 266 tests unitaires, syntaxe Python et shell; exécuté aussi par la CI avant chaque build.
+- `./verify-source.sh` : 282 tests unitaires, syntaxe Python et shell; exécuté aussi par la CI avant chaque build.
 - Builds : ISO `lean` construites en CI (runs 47675524423, 47681110293 : releases `v7.6-lean-run9`, `v7.7-dev-run10`); contrôles CI : SHA-256, catalogue El Torito, menus fr_CA/ar_SA avec `persistence`, lien symbolique de `clouddesk-link.service`, bits d'exécution.
 - Non vérifié : démarrage dans QEMU/VM ou sur matériel, Wi-Fi, UEFI/Secure Boot, persistance USB réelle, installation de python3-cryptography confirmée seulement par le journal CI du build suivant.
 
@@ -61,3 +61,4 @@ Rule: every feature is best-effort. When a part is missing the user sees one cle
 - Journal par appareil (Résultats-équipe/appareil-<marque>-<modèle>-<date>.txt) : après le premier auto-contrôle, le fichier apparaît dans Résultats-équipe avec le rapport matériel et les cinq points ; un seul fichier par machine et par jour, 30 au plus ; rien n’est envoyé nulle part ; sans clé de sauvegarde ou sans dossier, message clair et pas de plantage.
 - Mode sûr (entrée « Mode sûr, sans équipe / الوضع الآمن بدون الفريق » du menu de démarrage, BIOS et UEFI) : démarre comme le mode français avec clouddesk.safe=1 ; vérifier sur une vraie machine que le bureau et le panneau s’ouvrent, que le lien équipe ne démarre pas (systemctl status clouddesk-link : « condition failed »), que l’auto-contrôle affiche « Mode sûr : lien équipe coupé », et que le démarrage normal ne change pas.
 - File d’attente hors ligne (résultats de l’équipe) : couper le réseau juste après qu’une demande de l’équipe a été exécutée (par exemple pendant un « apt_upgrade » simulé) ; au retour du réseau le résultat est renvoyé une fois, la demande n’est jamais rejouée ; le point « Lien équipe » affiche « Réseau coupé : N résultat(s) en attente » ; le bouton Stop vide la file.
+- Aperçu local (carte « Aperçu / معاينة ») : mettre un index.html de test dans Résultats-équipe/apercu/ (avec un script qui tente fetch vers 127.0.0.1:8765, vers un site externe, lit document.cookie et essaie de changer window.top.location). Attendu : tout échoue, la page reste dans le cadre, « Fermer l’aperçu » et le bouton Arrêter ferment le serveur, 30 min sans requête le ferme, un port 8770 déjà pris donne « Impossible de démarrer l’aperçu ». Non testé sur un vrai navigateur dans la source.

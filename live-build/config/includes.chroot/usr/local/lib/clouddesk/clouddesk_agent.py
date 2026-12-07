@@ -48,6 +48,9 @@ def read_link_state():
 
 def request_link_stop():
     try:
+        import clouddesk_preview as _pv; _pv.stop("stop_button")
+    except Exception: pass
+    try:
         (LINK_STATE/"link-stop").touch(mode=0o600)
         try:
             import clouddesk_autonomy as _au; _au.set_off()   # Stop also ends the team's install autonomy
@@ -278,6 +281,8 @@ class Handler(BaseHTTPRequestHandler):
             import clouddesk_selftest as stt; self._send(200,json.dumps(stt.run(read_link_state()),ensure_ascii=False).encode()); return
         if path=="/api/lan":
             import clouddesk_lan as ln; self._send(200,json.dumps(ln._snapshot(),ensure_ascii=False).encode()); return
+        if path=="/api/preview":
+            import clouddesk_preview as pv; self._send(200,json.dumps(pv.status(),ensure_ascii=False).encode()); return
         if path=="/api/net":
             import clouddesk_net as nt; self._send(200,json.dumps(nt.health(),ensure_ascii=False).encode()); return
         if path=="/api/devices":
@@ -316,6 +321,12 @@ class Handler(BaseHTTPRequestHandler):
             code,obj=results_open(payload["name"]); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/devlog" and payload=={"op":"save"}:
             import clouddesk_devlog as dl; self._send(200,json.dumps(dl.save(read_link_state()),ensure_ascii=False).encode()); return
+        if pth=="/api/preview":
+            import clouddesk_preview as pv; code,obj=pv.preview_api(payload)
+            if obj.pop("open",False) and os.access("/usr/bin/xdg-open",os.X_OK):
+                try: subprocess.Popen(["/usr/bin/xdg-open",pv.BASE_URL],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
+                except OSError: pass
+            self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/lan" and isinstance(payload,dict):
             import clouddesk_lan as ln; code,obj=ln.lan_api(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/device" and isinstance(payload,dict):

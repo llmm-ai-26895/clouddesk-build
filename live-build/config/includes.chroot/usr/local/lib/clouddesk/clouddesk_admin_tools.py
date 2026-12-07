@@ -153,6 +153,8 @@ import clouddesk_net as _nt
 net_health, net_outages, net_flows = _nt.net_health, _nt.net_outages, _nt.net_flows
 import clouddesk_lan as _ln
 lan_device_list, lan_device_info = _ln.lan_device_list, _ln.lan_device_info
-TOOLS = {f.__name__: f for f in (system_status, device_inventory, device_metrics, device_list, device_info, net_health, net_outages, net_flows, lan_device_list, lan_device_info, network_status, service_status, apt_install, apt_upgrade,
+import clouddesk_preview as _pv
+preview_status = _pv.preview_status
+TOOLS = {f.__name__: f for f in (system_status, device_inventory, device_metrics, device_list, device_info, net_health, net_outages, net_flows, lan_device_list, lan_device_info, preview_status, network_status, service_status, apt_install, apt_upgrade,
          rollback_last_package_change, pip_install, network_change, network_confirm_health, read_audit_log,
          workspace_list, workspace_read_file, workspace_write_file)}
