@@ -46,6 +46,11 @@ class T(unittest.TestCase):
     def test_logout_without_persistence_is_one_plain_step_not_tout_effacer(self):
         e = (R / "usr/local/lib/clouddesk/end.html").read_text(); self.assertNotIn("Tout effacer", e); self.assertIn("Continuer sans enregistrer", e)
         self.assertIn("if(!s.persist){btn(\"Continuer sans enregistrer", e)   # no second confirm screen when nothing on a disk is erased
+    def test_critical_battery_only_warns(self):
+        import re
+        x = (R / "etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml").read_text()
+        self.assertRegex(x, r'name="critical-power-action" type="uint" value="0"'); self.assertRegex(x, r'name="general-notification" type="bool" value="true"')
+        import xml.dom.minidom as m; m.parseString(x)   # still well-formed
     def test_wrapper_and_guard_and_panel_wiring(self):
         w = (R / "usr/local/bin/xfce4-session-logout").read_text(); self.assertIn("end.html?kind=", w); self.assertIn("exec \"$REAL\"", w); self.assertIn("--suspend", w)
         g = (R / "usr/local/bin/clouddesk-session-guard").read_text(); self.assertIn("/tmp/clouddesk-ending", g)
