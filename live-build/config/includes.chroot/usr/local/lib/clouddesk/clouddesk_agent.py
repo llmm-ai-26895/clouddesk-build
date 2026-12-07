@@ -274,6 +274,8 @@ class Handler(BaseHTTPRequestHandler):
         if path=="/api/end-pending": self._send(200,json.dumps({"kind":take_end_request()}).encode()); return
         if path=="/api/link": self._send(200,json.dumps(read_link_state()).encode()); return
         if path=="/api/status": self._send(200,json.dumps(make_status(),ensure_ascii=False).encode()); return
+        if path=="/api/devices":
+            import clouddesk_devices as dv; self._send(200,json.dumps(dv.detect(),ensure_ascii=False).encode()); return
         self._send(404,b'{"error":"not found"}')
     def do_POST(self):
         if not self._local(write=True): self._send(403,b'{"error":"local same-origin access required"}'); return
@@ -306,6 +308,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200,json.dumps(rp.run_playbook(payload.get("lang","fr")),ensure_ascii=False).encode()); return
         if pth=="/api/open" and isinstance(payload,dict) and set(payload)=={"name"}:
             code,obj=results_open(payload["name"]); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
+        if pth=="/api/device" and isinstance(payload,dict):
+            import clouddesk_devices as dv; code,obj=dv.device_api(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/wifi" and isinstance(payload,dict):
             code,obj=local_wifi(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/chat" and isinstance(payload,dict) and set(payload)=={"text"} and isinstance(payload["text"],str) and payload["text"].strip():
