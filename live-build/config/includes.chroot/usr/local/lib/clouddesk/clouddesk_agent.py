@@ -37,7 +37,7 @@ LINK_STATE=Path(os.environ.get("CLOUDDESK_STATE",Path.home()/".config"/"clouddes
 def relay_configured():
     """Same lookup as clouddesk-link: clouddesk-relay.conf on the USB root, then /etc/clouddesk/relay.conf. True when a URL is set."""
     med=os.environ.get("CLOUDDESK_MEDIUM_DIR","/run/live/medium")
-    for f in (Path(med)/"clouddesk-relay.conf",Path(os.environ.get("CLOUDDESK_RELAY_CONF","/etc/clouddesk/relay.conf"))):
+    for f in (Path(med)/"clouddesk-relay.conf",Path(os.environ.get("CLOUDDESK_RELAY_CONF","/etc/clouddesk/relay.conf")),LINK_STATE/"relay.conf"):
         try:
             for ln in f.read_text().splitlines():
                 if ln.strip() and not ln.lstrip().startswith("#"): return True
@@ -403,6 +403,20 @@ class Handler(BaseHTTPRequestHandler):
                 else: f.unlink(missing_ok=True)
             except OSError: self._send(500,b'{"error":"Could not change the pause"}'); return
             self._send(200,json.dumps({"ok":True,"paused":action=="pause_ai","message":"AI paused" if action=="pause_ai" else "AI resumed"}).encode()); return
+        if action=="activate_team":   # local only (token + same origin): never a remote tool
+            import clouddesk_activate as _ac, clouddesk_directory as _dr, clouddesk_admin_core as _core
+            try:
+                import clouddesk_net as _nt; net_ok=lambda: _nt.health().get("verdict")!="red"
+            except Exception: net_ok=lambda: True
+            try:
+                r=_ac.activate(LINK_STATE,net_ok=net_ok,audit=_core.audit)
+            except (_ac.ActivateError,_dr.DirectoryError) as e:
+                self._send(200,json.dumps({"ok":False,"message":e.fr+" / "+e.ar}).encode()); return
+            except Exception:
+                self._send(200,json.dumps({"ok":False,"message":"Activation impossible pour l'instant. / تعذر التفعيل الآن."}).encode()); return
+            try: subprocess.Popen(["/usr/bin/sudo","-n","/usr/bin/systemctl","restart","clouddesk-link.service"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
+            except OSError: pass
+            self._send(200,json.dumps({"ok":True,"message":"Équipe activée ✓ / تم تفعيل الفريق"}).encode()); return
         if action=="stop_local_server":
             self._send(200,b'{"ok":true,"message":"Local dashboard stopped"}')
             threading.Thread(target=self.server.shutdown,daemon=True).start(); return

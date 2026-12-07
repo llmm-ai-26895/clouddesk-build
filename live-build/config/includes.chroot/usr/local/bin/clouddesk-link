@@ -1,12 +1,13 @@
 #!/bin/sh
 # Starts the outbound link only if a relay URL is configured. The image ships NO relay URL (nothing public is a working copy).
-# Order: 1) clouddesk-relay.conf in the root of the USB stick (the live medium), 2) /etc/clouddesk/relay.conf (empty in the image).
+# Order: 1) clouddesk-relay.conf in the root of the USB stick (the live medium), 2) /etc/clouddesk/relay.conf (empty in the image),
+# 3) ~/.config/clouddesk/relay.conf (written by the panel "Activer" button after the signed directory and the relay identity check).
 # One https URL per file. The relay's public key stays pinned in /etc/clouddesk/relay-pubkey; a pairing tap is still required.
 # Safe mode (boot menu entry): no team link at all.
 grep -qw 'clouddesk\.safe' "${CLOUDDESK_CMDLINE:-/proc/cmdline}" 2>/dev/null && { echo "clouddesk-link: safe mode, link stays off." >&2; exit 0; }
 MED=${CLOUDDESK_MEDIUM_DIR:-/run/live/medium}
 URL=""
-for f in "$MED/clouddesk-relay.conf" /etc/clouddesk/relay.conf; do
+for f in "$MED/clouddesk-relay.conf" /etc/clouddesk/relay.conf "${CLOUDDESK_STATE:-$HOME/.config/clouddesk}/relay.conf"; do
     URL=$(grep -v '^#' "$f" 2>/dev/null | head -n1 | tr -d ' \r')
     [ -n "$URL" ] && break
 done
