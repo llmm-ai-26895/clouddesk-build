@@ -427,6 +427,10 @@ class Handler(BaseHTTPRequestHandler):
             try: subprocess.Popen(["/usr/bin/sudo","-n","/usr/bin/systemctl","restart","clouddesk-link.service"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
             except OSError: pass
             self._send(200,json.dumps({"ok":True,"message":"Équipe activée ✓ / تم تفعيل الفريق"}).encode()); return
+        if action in ("update_preview","update_run","update_status"):   # local only (token + same origin): never a team tool, never automatic
+            import clouddesk_update as _up
+            s=_up.start_preview() if action=="update_preview" else _up.start_upgrade() if action=="update_run" else _up.status()
+            self._send(200,json.dumps({"ok":True,"update":s}).encode()); return
         if action=="stop_local_server":
             self._send(200,b'{"ok":true,"message":"Local dashboard stopped"}')
             threading.Thread(target=self.server.shutdown,daemon=True).start(); return
