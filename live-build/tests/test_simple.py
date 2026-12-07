@@ -19,5 +19,5 @@ class T(unittest.TestCase):
         self.assertIn('pl["disk"]!=payload["disk"]', a)
     def test_boot_labels_bilingual(self):
         h = (Path(__file__).resolve().parents[1] / "config/hooks/normal/9000-clouddesk-bootmenu.hook.binary").read_text()
-        self.assertIn("Démarrer en arabe", h); self.assertIn("Démarrer en français", h)
+        self.assertIn("Demarrer en arabe", h); self.assertIn("Demarrer en francais", h)
 if __name__ == "__main__": unittest.main()

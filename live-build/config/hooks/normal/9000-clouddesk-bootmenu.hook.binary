@@ -22,7 +22,7 @@ if [ -f "$CFG" ] && ! grep -q 'clouddesk-alt' "$CFG"; then
     # Split at marker: original part stays, copy is rewritten as a second label.
     sed -n '1,/^__CLOUDDESK_COPY__$/p' "$CFG.tmp" | sed '$d' > "$CFG.new"
     sed -n '/^__CLOUDDESK_COPY__$/,$p' "$CFG.tmp" | sed '1d' \
-      | sed -e 's/^label .*/label clouddesk-alt/' -e 's|menu label .*|menu label ^Démarrer en arabe / ابدأ بالعربية|' -e '/^[[:space:]]*menu default/d' \
+      | sed -e 's/^label .*/label clouddesk-alt/' -e 's|menu label .*|menu label ^Demarrer en arabe / Start in Arabic|' -e '/^[[:space:]]*menu default/d' \
       | retarget >> "$CFG.new"
     mv "$CFG.new" "$CFG"; rm -f "$CFG.tmp"
 fi
@@ -35,23 +35,23 @@ if [ -f "$GRUB" ] && ! grep -q 'clouddesk-alt' "$GRUB"; then
       inb && /^}/ { inb=0; done=1 }
       END { if (blk!="") printf "\n# clouddesk-alt\n%s", blk > "/dev/stderr" }
     ' "$GRUB" > "$GRUB.new" 2> "$GRUB.copy"
-    sed -e '1,2{/^$/d}' -e 's|^menuentry "[^"]*"|menuentry "Démarrer en arabe / ابدأ بالعربية"|' "$GRUB.copy" | retarget >> "$GRUB.new"
+    sed -e '1,2{/^$/d}' -e 's|^menuentry "[^"]*"|menuentry "Demarrer en arabe / Start in Arabic"|' "$GRUB.copy" | retarget >> "$GRUB.new"
     mv "$GRUB.new" "$GRUB"; rm -f "$GRUB.copy"
 fi
 # Safe mode entry: same as the default (French) entry plus clouddesk.safe=1. The team link does not start in this mode (unit condition and script check).
 if [ -f "$CFG" ] && ! grep -q 'clouddesk-safe' "$CFG"; then
     awk '/^label /{n++} n==1{print}' "$CFG" \
-      | sed -e 's/^label .*/label clouddesk-safe/' -e 's|menu label .*|menu label ^Mode sûr, sans équipe / الوضع الآمن بدون الفريق|' -e '/^[[:space:]]*menu default/d' -e 's|^\([[:space:]]*append[[:space:]].*\)$|\1 clouddesk.safe=1|' > "$CFG.safe"
+      | sed -e 's/^label .*/label clouddesk-safe/' -e 's|menu label .*|menu label ^Mode sur, sans equipe / Safe mode, no team|' -e '/^[[:space:]]*menu default/d' -e 's|^\([[:space:]]*append[[:space:]].*\)$|\1 clouddesk.safe=1|' > "$CFG.safe"
     printf '\n' >> "$CFG"; cat "$CFG.safe" >> "$CFG"; rm -f "$CFG.safe"
 fi
 if [ -f "$GRUB" ] && ! grep -q 'clouddesk-safe' "$GRUB"; then
     awk '/^menuentry /{n++} n==1{print} n==1 && /^}/{exit}' "$GRUB" \
-      | sed -e 's|^menuentry "[^"]*"|menuentry "Mode sûr, sans équipe / الوضع الآمن بدون الفريق"|' -e 's|^\([[:space:]]*linux[[:space:]].*\)$|\1 clouddesk.safe=1|' > "$GRUB.safe"
+      | sed -e 's|^menuentry "[^"]*"|menuentry "Mode sur, sans equipe / Safe mode, no team"|' -e 's|^\([[:space:]]*linux[[:space:]].*\)$|\1 clouddesk.safe=1|' > "$GRUB.safe"
     printf '\n# clouddesk-safe\n' >> "$GRUB"; cat "$GRUB.safe" >> "$GRUB"; rm -f "$GRUB.safe"
 fi
-# Plain bilingual labels on the default entry (French stays the default)
-[ -f "$CFG" ] && sed -i -e '0,/menu label \^\?Live system (amd64)$/s||menu label ^Démarrer en français / ابدأ بالفرنسية|' "$CFG" || true
-[ -f "$GRUB" ] && sed -i -e '0,/^menuentry "Live system (amd64)"/s||menuentry "Démarrer en français / ابدأ بالفرنسية"|' "$GRUB" || true
+# ASCII-only labels: the BIOS (syslinux) font is CP437 and grub has no Arabic shaping, so accents and Arabic would show as garbage. French stays the default.
+[ -f "$CFG" ] && sed -i -e '0,/menu label \^\?Live system (amd64)$/s||menu label ^Demarrer en francais / Start in French|' "$CFG" || true
+[ -f "$GRUB" ] && sed -i -e '0,/^menuentry "Live system (amd64)"/s||menuentry "Demarrer en francais / Start in French"|' "$GRUB" || true
 # Auto-boot the default (French) entry after 5 seconds, BIOS (isolinux, 1/10 s units) and UEFI (grub, seconds).
 if [ -d "$BIN/isolinux" ]; then
     for f in "$BIN"/isolinux/*.cfg; do
@@ -64,3 +64,6 @@ if [ -f "$GRUB" ]; then
     if grep -qE '^[[:space:]]*set timeout=' "$GRUB"; then sed -i -E 's/^([[:space:]]*)set timeout=.*/\1set timeout=5/' "$GRUB"; else sed -i '1i set timeout=5' "$GRUB"; fi
     grep -q '^[[:space:]]*set default=' "$GRUB" || sed -i '1i set default=0' "$GRUB"
 fi
+# Stock fail-safe entry: plain ASCII label (keeps the same boot options; useful on weak hardware)
+[ -f "$CFG" ] && sed -i -E 's/^([[:space:]]*menu label \^?)Live system \(amd64 fail-safe mode\)/\1Mode compatibilite \/ Compatibility mode (fail-safe)/' "$CFG" || true
+[ -f "$GRUB" ] && sed -i -E 's/^menuentry "Live system \(amd64 fail-safe mode\)"/menuentry "Mode compatibilite \/ Compatibility mode (fail-safe)"/' "$GRUB" || true

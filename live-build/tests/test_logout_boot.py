@@ -24,7 +24,7 @@ class Safe(unittest.TestCase):
         live = (d / "isolinux/live.cfg").read_text(); g = (d / "boot/grub/grub.cfg").read_text()
         self.assertEqual(live.count("label clouddesk-safe"), 1); self.assertEqual(g.count("# clouddesk-safe"), 1)
         safe = live.split("label clouddesk-safe")[1]; self.assertIn("clouddesk.safe=1", safe); self.assertNotIn("menu default", safe); self.assertIn("locales=fr_CA", safe)
-        gs = g.split("# clouddesk-safe")[1]; self.assertIn("clouddesk.safe=1", gs); self.assertIn("Mode sûr", gs)
+        gs = g.split("# clouddesk-safe")[1]; self.assertIn("clouddesk.safe=1", gs); self.assertIn("Mode sur, sans equipe", gs)
         self.assertEqual(live.split("label clouddesk-safe")[0].count("clouddesk.safe"), 0); self.assertEqual(g.split("# clouddesk-safe")[0].count("clouddesk.safe"), 0)  # other entries untouched
         self.assertIn("menu default", live.split("clouddesk-alt")[0])
     def test_link_unit_and_script_honour_safe_mode(self):
@@ -53,4 +53,24 @@ class Guard(unittest.TestCase):
         stub("loginctl", 'case "$1" in list-sessions) printf "c1 0 u seat0\\n";; show-session) echo user;; esac'); calls.unlink()
         subprocess.run(["sh", str(sc)], env=dict(os.environ, PATH=str(d) + ":" + os.environ["PATH"]), check=True)
         self.assertFalse(calls.exists())                                   # normal session: never touched
+class Ascii(unittest.TestCase):
+    layout = Boot.layout; run_hook = Boot.run_hook
+    def test_menu_titles_ascii_only_and_failsafe_relabelled(self):
+        d = self.layout()
+        with open(d / "isolinux/live.cfg", "a") as f: f.write("label live-amd64-failsafe\n\tmenu label ^Live system (amd64 fail-safe mode)\n\tlinux /l\n\tappend boot=live noapic locales=fr_CA.UTF-8 keyboard-layouts=us\n")
+        with open(d / "boot/grub/grub.cfg", "a") as f: f.write('menuentry "Live system (amd64 fail-safe mode)" {\n linux /l boot=live noapic locales=fr_CA.UTF-8\n}\n')
+        self.assertEqual(self.run_hook(d).returncode, 0); self.assertEqual(self.run_hook(d).returncode, 0)
+        live = (d / "isolinux/live.cfg").read_text(); g = (d / "boot/grub/grub.cfg").read_text()
+        import re
+        titles = re.findall(r"^\s*menu label (.*)$", live, re.M) + re.findall(r'^menuentry "([^"]*)"', g, re.M)
+        self.assertEqual(len(titles), 8)
+        for t in titles: self.assertTrue(t.isascii(), t)
+        for want in ("^Demarrer en francais / Start in French", "^Demarrer en arabe / Start in Arabic", "^Mode sur, sans equipe / Safe mode, no team", "Mode compatibilite / Compatibility mode (fail-safe)"): self.assertIn(want, live)
+        self.assertIn('menuentry "Demarrer en arabe / Start in Arabic"', g); self.assertIn("Compatibility mode (fail-safe)", g); self.assertNotIn("Live system", live + g)
+        self.assertIn("noapic", live.split("Compatibility mode")[1])    # same boot options kept
+        self.assertTrue(self.run_hook(d).stdout == "" )
+    def test_hook_source_has_no_non_ascii_labels(self):
+        for line in HOOK.read_text(encoding="utf-8").splitlines():
+            if "menu label" in line or "menuentry" in line: self.assertTrue(line.isascii(), line)
+
 if __name__ == "__main__": unittest.main()

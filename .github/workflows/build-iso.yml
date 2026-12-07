@@ -56,6 +56,9 @@ jobs:
           grep -n "label\|menu label\|append\|menuentry\|linux" /tmp/menus/live.cfg /tmp/menus/grub.cfg | tee /tmp/clouddesk-menus.txt
           grep -q "locales=fr_CA" /tmp/menus/live.cfg && grep -q "locales=ar_SA" /tmp/menus/live.cfg && grep -q "locales=ar_SA" /tmp/menus/grub.cfg
           grep -q "clouddesk.safe=1" /tmp/menus/live.cfg && grep -q "clouddesk.safe=1" /tmp/menus/grub.cfg
+          # menu titles must be ASCII only (BIOS font is CP437, grub has no Arabic shaping)
+          if grep -hiE "^[[:space:]]*(menu label|menuentry)" /tmp/menus/live.cfg /tmp/menus/grub.cfg | LC_ALL=C grep -q '[^ -~[:space:]]'; then echo "non-ASCII boot menu title"; grep -hiE "^[[:space:]]*(menu label|menuentry)" /tmp/menus/live.cfg /tmp/menus/grub.cfg; exit 1; fi
+          grep -q "Start in French" /tmp/menus/live.cfg && grep -q "Start in Arabic" /tmp/menus/live.cfg && grep -q "Safe mode, no team" /tmp/menus/live.cfg && grep -q "Start in Arabic" /tmp/menus/grub.cfg
       - name: Size report and budget
         shell: bash
         run: |
