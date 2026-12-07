@@ -98,7 +98,7 @@ class SourceProfileTests(unittest.TestCase):
     def test_documented_test_count_matches_suite(self):
         base=Path(__file__).resolve().parents[1]
         count=sum(len(re.findall(r"^\s*def test_",p.read_text(),re.M)) for p in (base/"tests").glob("test_*.py"))
-        self.assertEqual(count,355)
+        self.assertEqual(count,362)
         for name in ("README.md","VERIFICATION.md"):
             self.assertIn(f"{count} tests unitaires",(base.parent/name).read_text(encoding="utf-8"))
 
