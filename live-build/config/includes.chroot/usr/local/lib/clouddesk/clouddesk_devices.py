@@ -14,8 +14,9 @@ SAFE_TXT = re.compile(r"[^A-Za-z0-9 ._+\-/()]")
 ID_RE = re.compile(r"[0-9a-f]{12}")
 USB_NAME = re.compile(r"\d+-\d+(\.\d+)*")          # root hubs (usbN) and interfaces (1-2:1.0) never match
 # VID tables: Arduino/ESP family guess for serial boards (display and later flashing checks, never trusted alone)
-SERIAL_VIDS = {"2341": "arduino", "2a03": "arduino", "1a86": "ch340", "10c4": "cp210x", "0403": "ftdi", "303a": "esp32", "1b4f": "sparkfun"}
-BOARD_GUESS = {"arduino": "AVR/Arduino", "ch340": "Arduino clone or ESP", "cp210x": "ESP", "ftdi": "AVR/FTDI", "esp32": "ESP32", "sparkfun": "AVR"}
+SERIAL_VIDS = {"2341": "arduino", "2a03": "arduino", "1a86": "ch340", "10c4": "cp210x", "0403": "ftdi", "303a": "esp32", "1b4f": "sparkfun", "067b": "pl2303"}
+BOARD_GUESS = {"arduino": "AVR/Arduino", "ch340": "Arduino clone or ESP", "cp210x": "ESP", "ftdi": "AVR/FTDI", "esp32": "ESP32", "sparkfun": "AVR", "pl2303": "USB-serial adapter"}
+SERIAL_DRIVERS = ("ftdi_sio", "ch341", "cp210x", "cdc_acm", "pl2303", "usbserial", "usbserial_generic")   # a bound serial driver also counts
 NET_VIDS = ("0bda", "0b95", "2357", "0846")
 CLASSES = ("storage", "serial_board", "camera", "audio", "printer", "phone_adb", "network_usb", "input", "other")
 NOTE_FR = {"storage": "Clé ou disque USB", "serial_board": "Carte série (Arduino, ESP…)", "camera": "Caméra", "audio": "Audio", "printer": "Imprimante", "phone_adb": "Téléphone Android", "network_usb": "Adaptateur réseau USB", "input": "Clavier, souris ou manette", "other": "Appareil inconnu"}
@@ -52,7 +53,7 @@ def classify(vid: str, ifaces: list, dev_class: str = "") -> str:
     if "07" in ic: return "printer"
     if "0e" in ic: return "camera"
     if any(i["cls"] == "02" and i["sub"] == "06" for i in ifaces) or (vid in NET_VIDS and "ff" in ic): return "network_usb"
-    if vid in SERIAL_VIDS or "02" in ic: return "serial_board"
+    if vid in SERIAL_VIDS or "02" in ic or any(i["driver"] in SERIAL_DRIVERS for i in ifaces): return "serial_board"
     if "01" in ic: return "audio"
     if "03" in ic: return "input"
     return "other"

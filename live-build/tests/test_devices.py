@@ -54,6 +54,14 @@ class Classes(Base):
         self.assertEqual(dv.classify("1234", [i("02", "06")]), "network_usb"); self.assertEqual(dv.classify("0bda", [i("ff")]), "network_usb")
         self.assertEqual(dv.classify("1234", [i("01")]), "audio"); self.assertEqual(dv.classify("1234", []), "other")
 class Privacy(Base):
+    def test_vendor_specific_is_other_and_serial_by_vid_or_driver(self):
+        ff = {"cls": "ff", "sub": "00", "proto": "00", "driver": "none"}
+        self.assertEqual(dv.classify("abcd", [ff]), "other")                       # unknown vendor-specific stays visible as other
+        self.assertEqual(dv.classify("abcd", [dict(ff, driver="ch341")]), "serial_board")
+        self.assertEqual(dv.classify("abcd", [dict(ff, driver="ftdi_sio")]), "serial_board")
+        self.assertEqual(dv.classify("067b", [ff]), "serial_board")
+        self.assertEqual(dv.classify("0403", [ff]), "serial_board")
+
     def test_ids_are_hashes_and_no_serial_anywhere(self):
         raw = json.dumps(dv.detect()) + dv.device_list()
         for bad in ("SECRET-SERIAL", "SECRET", "1-2", "1-3"): self.assertNotIn(bad, raw)
