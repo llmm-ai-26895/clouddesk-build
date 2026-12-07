@@ -41,5 +41,5 @@ class Res(unittest.TestCase):
             with mock.patch.object(a.os, "access", return_value=True): self.assertEqual(a.results_open("a.txt")[0], 200)
             self.assertEqual(P.call_args[0][0][0], "/usr/bin/xdg-open")
     def test_panel_asks_before_opening(self):
-        h = (R / "usr/local/lib/clouddesk/index.html").read_text(); self.assertIn("confirm(", h.split("sm-res")[-1] if False else h); self.assertIn('/api/open', h)
+        h = (R / "usr/local/lib/clouddesk/index.html").read_text(); self.assertIn("await askc(", h); self.assertIn('/api/open', h)
 if __name__ == "__main__": unittest.main()
