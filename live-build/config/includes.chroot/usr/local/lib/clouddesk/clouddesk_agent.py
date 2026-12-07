@@ -20,10 +20,20 @@ def is_local_request(remote_addr, host_header, origin=None, require_origin=False
     return True
 
 LINK_STATE=Path(os.environ.get("CLOUDDESK_STATE",Path.home()/".config"/"clouddesk"))
+def relay_configured():
+    """Same lookup as clouddesk-link: clouddesk-relay.conf on the USB root, then /etc/clouddesk/relay.conf. True when a URL is set."""
+    med=os.environ.get("CLOUDDESK_MEDIUM_DIR","/run/live/medium")
+    for f in (Path(med)/"clouddesk-relay.conf",Path(os.environ.get("CLOUDDESK_RELAY_CONF","/etc/clouddesk/relay.conf"))):
+        try:
+            for ln in f.read_text().splitlines():
+                if ln.strip() and not ln.lstrip().startswith("#"): return True
+        except OSError: pass
+    return False
+
 def read_link_state():
     """Status for the on-screen page. Never contains the machine secret."""
     try: d=json.loads((LINK_STATE/"link-state.json").read_text())
-    except (OSError,ValueError): return {"relay":"not started","pair_code":None,"actions":[],"linked":False}
+    except (OSError,ValueError): return {"relay":"not started" if relay_configured() else "off","pair_code":None,"actions":[],"linked":False}
     return {k:d.get(k) for k in ("relay","linked","pair_code","since","actions","t","error")}
 
 def request_link_stop():

@@ -29,9 +29,17 @@ cat > "$PROFILE/chrome/userChrome.css" <<'CSS'
 #nav-bar, #TabsToolbar, #toolbar-menubar, #PersonalToolbar, #titlebar { visibility: collapse !important; }
 CSS
 size() { xrandr 2>/dev/null | awk '/\*/{split($1,a,"x"); print a[1], a[2]; exit}'; }
-place() {
+geom() {
     set -- $(size); W=${1:-1024}; H=${2:-768}
     PW=$((W / 4)); [ "$PW" -lt 340 ] && PW=340; [ "$PW" -gt 520 ] && PW=520
+    # usable height: the screen minus the top panel and the dock (xfce reports it as the work area); the window must never run off the bottom
+    WA=$(xprop -root _NET_WORKAREA 2>/dev/null | sed -n 's/.*= *\([0-9]*\), *\([0-9]*\), *\([0-9]*\), *\([0-9]*\).*/\1 \2 \4/p' | head -n1)
+    PY=0; PH=$H
+    if [ -n "$WA" ]; then set -- $WA; PY=$2; PH=$3; fi
+    [ "$PH" -ge 300 ] 2>/dev/null || { PY=0; PH=$H; }
+}
+place() {
+    geom
     xfconf-query -c xfwm4 -p /general/margin_right -n -t int -s "$PW" 2>/dev/null || true
     n=0
     while [ $n -lt 60 ]; do
@@ -39,7 +47,12 @@ place() {
         if [ -n "$ID" ]; then
             xprop -id "$ID" -f _MOTIF_WM_HINTS 32c -set _MOTIF_WM_HINTS "0x2, 0x0, 0x0, 0x0, 0x0" 2>/dev/null || true
             wmctrl -i -r "$ID" -b remove,maximized_vert,maximized_horz,fullscreen 2>/dev/null || true
-            wmctrl -i -r "$ID" -e "0,$((W - PW)),0,$PW,$H" 2>/dev/null || true
+            # Firefox and the window manager can resize the window after it appears: apply the geometry several times
+            k=0
+            while [ $k -lt 6 ]; do
+                wmctrl -i -r "$ID" -e "0,$((W - PW)),$PY,$PW,$PH" 2>/dev/null || true
+                k=$((k + 1)); sleep 1
+            done
             wmctrl -i -r "$ID" -b add,above,skip_taskbar,skip_pager,sticky 2>/dev/null || true
             return 0
         fi
@@ -49,7 +62,8 @@ place() {
 while :; do
     [ -e "$DISMISSED" ] && exit 0
     /usr/local/bin/clouddesk-agent --ensure-server >/dev/null 2>&1 || true
-    "$FX" --no-remote --profile "$PROFILE" --new-window "$URL" >/dev/null 2>&1 &
+    geom
+    "$FX" --no-remote --profile "$PROFILE" --width "$PW" --height "$PH" --new-window "$URL" >/dev/null 2>&1 &
     PID=$!
     # when the person closes the panel (flag written by "Fermer le panneau"), end this window too: it has no close button
     ( while kill -0 "$PID" 2>/dev/null; do [ -e "$DISMISSED" ] && { kill "$PID" 2>/dev/null; break; }; sleep 1; done ) &

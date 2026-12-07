@@ -4,6 +4,8 @@
 # Best effort: if the panel or the browser is not available, or for suspend and other forms, the real command runs unchanged (never blocks the person).
 REAL=/usr/bin/xfce4-session-logout
 KIND=""
+# no argument = the stock "Log out" dialog (Applications menu): show our own choice instead, it asks what to do first
+[ "$#" -eq 0 ] && KIND=menu
 for a in "$@"; do
     case "$a" in
         --halt) KIND=halt ;;
