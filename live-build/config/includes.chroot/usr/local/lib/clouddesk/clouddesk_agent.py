@@ -48,6 +48,9 @@ def read_link_state():
 
 def request_link_stop():
     try:
+        import clouddesk_person as _pn; _pn.cancel("stop_button")
+    except Exception: pass
+    try:
         import clouddesk_preview as _pv; _pv.stop("stop_button")
     except Exception: pass
     try:
@@ -281,6 +284,8 @@ class Handler(BaseHTTPRequestHandler):
             import clouddesk_selftest as stt; self._send(200,json.dumps(stt.run(read_link_state()),ensure_ascii=False).encode()); return
         if path=="/api/lan":
             import clouddesk_lan as ln; self._send(200,json.dumps(ln._snapshot(),ensure_ascii=False).encode()); return
+        if path=="/api/person":
+            import clouddesk_person as pn; self._send(200,json.dumps(pn.panel_view(),ensure_ascii=False).encode()); return
         if path=="/api/preview":
             import clouddesk_preview as pv; self._send(200,json.dumps(pv.status(),ensure_ascii=False).encode()); return
         if path=="/api/net":
@@ -323,6 +328,8 @@ class Handler(BaseHTTPRequestHandler):
             import clouddesk_settings as sg; self._send(200,json.dumps(sg.save(read_link_state()),ensure_ascii=False).encode()); return
         if pth=="/api/devlog" and payload=={"op":"save"}:
             import clouddesk_devlog as dl; self._send(200,json.dumps(dl.save(read_link_state()),ensure_ascii=False).encode()); return
+        if pth=="/api/person":
+            import clouddesk_person as pn; code,obj=pn.person_api(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/preview":
             import clouddesk_preview as pv; code,obj=pv.preview_api(payload)
             if obj.pop("open",False) and os.access("/usr/bin/xdg-open",os.X_OK):

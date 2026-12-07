@@ -18,7 +18,7 @@ LABELS = {
     "net_outages": ("A regardé les coupures réseau", "نظر في انقطاعات الشبكة"), "net_flows": ("A regardé les connexions en cours", "نظر في الاتصالات الجارية"),
     "network_status": ("A regardé le réseau", "نظر في الشبكة"), "network_change": ("A changé un réglage réseau", "غيّر إعداد الشبكة"),
     "network_confirm_health": ("A confirmé que le réseau marche", "أكد أن الشبكة تعمل"), "lan_device_list": ("A regardé les appareils du réseau", "نظر في أجهزة الشبكة"),
-    "lan_device_info": ("A lu les infos d’un appareil du réseau", "قرأ معلومات جهاز في الشبكة"), "preview_status": ("A regardé si un aperçu est prêt", "نظر هل المعاينة جاهزة"),
+    "lan_device_info": ("A lu les infos d’un appareil du réseau", "قرأ معلومات جهاز في الشبكة"), "ask_person": ("A demandé quelque chose à faire toi-même", "طلب منك إجراء بنفسك"), "person_step_status": ("A regardé si tu as fini", "نظر هل أنهيت"), "preview_status": ("A regardé si un aperçu est prêt", "نظر هل المعاينة جاهزة"),
     "read_audit_log": ("A lu le journal", "قرأ السجل"), "workspace_list": ("A listé l’espace de travail", "عرض مساحة العمل"),
     "workspace_read_file": ("A lu un fichier de l’espace de travail", "قرأ ملفا من مساحة العمل"), "workspace_write_file": ("A écrit un fichier dans l’espace de travail", "كتب ملفا في مساحة العمل"),
 }
