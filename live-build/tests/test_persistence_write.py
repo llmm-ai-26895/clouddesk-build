@@ -53,15 +53,27 @@ class Write(unittest.TestCase):
         self.mkimg("label: dos\n64,3648448,0,*\n"); before = self.parts(); h = open(self.img, "rb").read(4096)
         r = self.run_script("iso9660", "/dev/sdx"); self.assertNotEqual(r.returncode, 0); self.assertIn("Cancelled", r.stdout)
         self.assertEqual(self.parts(), before); self.assertEqual(open(self.img, "rb").read(4096), h); self.assertFalse(self.log.exists())
-    def test_file_branch_writes_image_on_fat_medium_and_remounts_ro(self):
+    def test_fat_medium_without_free_space_creates_nothing(self):
         self.mkimg(None, "1G")
         r = self.run_script("vfat", str(self.img), ["--size-mb", "128"])
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        f = self.med / "persistence"; self.assertTrue(f.exists()); self.assertEqual(f.stat().st_size, 128 * 1048576)
-        log = self.log.read_text(); self.assertIn("remount,rw", log); self.assertIn("remount,ro", log); self.assertIn("mkfs -F -q -L persistence -d", log)
-        self.assertFalse(list(self.img.parent.glob("tmp*")) and False)
-    def test_file_branch_removes_image_when_mkfs_fails(self):
-        self.mkimg(None, "1G"); stub(self.bin, "mkfs.ext4", "exit 1")
-        r = self.run_script("vfat", str(self.img), ["--size-mb", "128"])
-        self.assertNotEqual(r.returncode, 0); self.assertFalse((self.med / "persistence").exists())
+        self.assertNotEqual(r.returncode, 0); self.assertIn("NEEDS-PARTITION", r.stdout + r.stderr)
+        self.assertFalse((self.med / "persistence").exists())
+        log = self.log.read_text() if self.log.exists() else ""
+        for bad in ("mkfs", "remount", "dd "): self.assertNotIn(bad, log)
+    def test_old_persistence_file_on_fat_is_reported_as_ignored(self):
+        self.mkimg("label: dos\n64,3648448,0,*\n"); (self.med / "persistence").write_bytes(b"x")
+        r = self.run_script("vfat", str(self.img), [])
+        self.assertEqual(r.returncode, 0); self.assertIn("live-boot ignores it", r.stdout)
+    def test_real_mkfs_makes_labelled_image_with_persistence_conf(self):
+        # loop-free image test with the REAL mkfs.ext4 and the exact options the script uses: label, persistence.conf content
+        import shutil as sh
+        if not (sh.which("mkfs.ext4") and sh.which("dumpe2fs") and sh.which("debugfs")): self.skipTest("e2fsprogs not installed")
+        d = Path(tempfile.mkdtemp()); (d / "c").mkdir(); (d / "c" / "persistence.conf").write_text("/home union\n")
+        img = d / "p.img"; subprocess.run(["truncate", "-s", "64M", str(img)], check=True)
+        line = [l for l in SCRIPT.read_text().splitlines() if "mkfs.ext4 -F -q -L persistence -d" in l][0]
+        self.assertIn('-L persistence -d "$CONF" "$NEW"', line)
+        subprocess.run(["mkfs.ext4", "-F", "-q", "-L", "persistence", "-d", str(d / "c"), str(img)], check=True, capture_output=True)
+        self.assertIn("persistence", subprocess.run(["dumpe2fs", "-h", str(img)], text=True, capture_output=True).stdout.split("Filesystem volume name:")[1].split("\n")[0])
+        self.assertEqual(subprocess.run(["debugfs", "-R", "cat /persistence.conf", str(img)], text=True, capture_output=True).stdout.strip(), "/home union")
+        shutil.rmtree(d)
 if __name__ == "__main__": unittest.main()

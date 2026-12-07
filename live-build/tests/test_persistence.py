@@ -18,9 +18,10 @@ class PersistencePlanTests(unittest.TestCase):
     def test_free_space_after_hybrid_layout_makes_partition_aligned_after_last(self):
         rc, out = self.plan("label: dos\n64,3648448,0,*\n3648512,6656,ef\n", "iso9660")
         self.assertEqual(rc, 0); self.assertIn("PLAN method=partition start=3655680 ", out)
-    def test_rufus_full_fat32_uses_image_file(self):
+    def test_rufus_full_fat32_refuses_and_points_to_partition_slider(self):
+        # live-boot never scans the partition holding /run/live/medium, so a persistence FILE there is useless: refuse, create nothing
         rc, out = self.plan(",,c,*\n", "vfat")
-        self.assertEqual(rc, 0); self.assertIn("PLAN method=file", out)
+        self.assertNotEqual(rc, 0); self.assertIn("NEEDS-PARTITION", out); self.assertNotIn("method=file", out)
     def test_gpt_free_space(self):
         rc, out = self.plan("label: gpt\n,2G,U\n,1G,L\n", "vfat")
         self.assertEqual(rc, 0); self.assertIn("method=partition", out)

@@ -1,11 +1,9 @@
 #!/bin/sh
 # CloudDesk: make /home survive reboots on the USB stick you booted from. Run as root:  sudo clouddesk-persistence [--size-mb N]
-# Two methods, chosen automatically (both are the ones documented in live-boot(7): a filesystem labelled "persistence",
-# or an image file named "persistence", each holding persistence.conf):
+# One method (documented in live-boot(7)): a filesystem labelled "persistence" holding persistence.conf:
 #  A) PARTITION: there is >= 512 MiB of free space after the last partition (typical after writing the ISO in DD mode
 #     to a bigger stick): one new ext4 partition labelled persistence is added in that space. Nothing is deleted or resized.
-#  B) FILE: no free space but the live medium is FAT32/exFAT (typical Rufus "ISO mode" stick): an ext4 image file named
-#     "persistence" is created in the root of that medium (default 2048 MB, at most free space minus 64 MB, below 4 GB).
+#  (A file named "persistence" on the live FAT partition is NOT used: live-boot never searches the partition the live files are on. So on a FAT stick without free space this tool refuses and creates nothing; use the Rufus persistent-partition slider or DD mode.)
 # It touches ONLY the disk that holds the live medium, never deletes, moves or resizes an existing partition and never creates
 # a new partition table. The ONLY change to the table is method A: one entry appended with "sfdisk --append"
 # into free space after the end of the last partition (re-checked right before writing; refused if the table changed, is not
@@ -33,7 +31,7 @@ fi
 # already done?
 if [ "$DRY" != 1 ]; then
   if lsblk -no LABEL "$DISK" | grep -qx persistence; then echo "A partition labelled persistence already exists on $DISK. Nothing done."; exit 0; fi
-  if [ -e "$MEDDIR/persistence" ]; then echo "A persistence file already exists on the live medium. Nothing done."; exit 0; fi
+  if [ -e "$MEDDIR/persistence" ]; then echo "A file named persistence is on the live FAT partition: live-boot ignores it there (it never reads the partition the live files are on). Nothing done. Delete that file, then remake the stick with the Rufus persistent-partition slider or in DD mode."; exit 0; fi
 fi
 # --- layout: read with sfdisk (works for MBR, GPT and hybrid ISO layouts; parted prints "unknown" on those)
 JSON=$(sfdisk -J "$DISK" 2>/dev/null || true)
@@ -80,21 +78,13 @@ case "$PLAN" in
 esac
 if [ -z "$METHOD" ]; then
   case "$MEDFS" in
-    vfat|fat|msdos|exfat) METHOD=file ;;
-    *) die "No safe method here (live medium filesystem: ${MEDFS:-unknown}). Nothing done. Write the stick with a larger size/DD mode, or use a FAT32 stick (Rufus ISO mode)." ;;
+    vfat|fat|msdos|exfat) die "NEEDS-PARTITION: no free space after the live files on this stick, and a persistence file on the live FAT partition is never read by live-boot (that partition is excluded from the search). Nothing done and no file created. With Rufus, remake the stick with the persistent partition size slider; or write the stick in DD mode." ;;
+    *) die "No safe method here (live medium filesystem: ${MEDFS:-unknown}). Nothing done. Write the stick with a larger size/DD mode, or use Rufus with a persistent partition size." ;;
   esac
 fi
 if [ "$METHOD" = partition ]; then
   echo; echo "Plan: add ONE partition from sector $START to $END ($FREE MiB), ext4, label persistence, with /home persistence."
   echo "No existing partition is deleted or resized. Other disks are never touched."
-else
-  AVAIL=0
-  if [ "$DRY" = 1 ]; then AVAIL=${CLOUDDESK_PERSIST_FREE_MB:-4000}; else AVAIL=$(df -Pm "$MEDDIR" | awk 'NR==2{print $4}'); fi
-  MAXMB=$((AVAIL - 64)); [ "$MAXMB" -gt 4000 ] && MAXMB=4000
-  [ "$MAXMB" -ge 128 ] || die "The live medium has only $AVAIL MB free: not enough for a persistence file. Nothing done."
-  [ "$SIZE_MB" -le "$MAXMB" ] || { echo "Only $AVAIL MB free: file size reduced from $SIZE_MB to $MAXMB MB."; SIZE_MB=$MAXMB; }
-  echo; echo "Plan: create the file $MEDDIR/persistence ($SIZE_MB MB, ext4 inside, label persistence, /home persistence) on the live medium."
-  echo "Nothing existing is changed. Other disks are never touched."
 fi
 if [ "$PLAN_ONLY" = 1 ]; then echo "PLAN-ONLY disk=$DISK method=$METHOD size_mb=${SIZE_MB} free_mib=${FREE:-}"; exit 0; fi
 if [ "$DRY" = 1 ]; then echo "PLAN method=$METHOD start=${START:-} end=${END:-} free_mib=${FREE:-} size_mb=${SIZE_MB}"; exit 0; fi
@@ -118,13 +108,4 @@ if [ "$METHOD" = partition ]; then
   [ -b "${NEW:-/nonexistent}" ] || die "The new partition did not appear. It was added to the table but not formatted; reboot and run this again."
   mkfs.ext4 -F -q -L persistence -d "$CONF" "$NEW" || die "mkfs failed on $NEW."
   echo "Done: $NEW labelled persistence with /home union. Reboot from the stick (menu entry with persistence): files in /home are kept."
-else
-  mount -o remount,rw "$MEDDIR" 2>/dev/null || die "Cannot make the live medium writable. Nothing done."
-  IMG="$MEDDIR/persistence"
-  trap 'rm -rf "$CONF"; sync; mount -o remount,ro "$MEDDIR" 2>/dev/null || true' EXIT
-  echo "Creating $IMG ($SIZE_MB MB), this can take a few minutes on a slow stick..."
-  if ! dd if=/dev/zero of="$IMG" bs=1M count="$SIZE_MB" conv=fsync status=none; then rm -f "$IMG"; die "Could not write the file. Removed."; fi
-  if ! mkfs.ext4 -F -q -L persistence -d "$CONF" "$IMG"; then rm -f "$IMG"; die "mkfs failed. File removed."; fi
-  sync; mount -o remount,ro "$MEDDIR" 2>/dev/null || true
-  echo "Done: $IMG ($SIZE_MB MB) holds /home union. Reboot from the stick (menu entry with persistence): files in /home are kept."
 fi

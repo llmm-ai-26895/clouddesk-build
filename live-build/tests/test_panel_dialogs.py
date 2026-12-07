@@ -33,4 +33,9 @@ const document={createElement:el,body:{append(e){document.shown=e}}};
 ''' % self.s[i:j]
         (d / "t.js").write_text(js, encoding="utf-8")
         r = subprocess.run([NODE, str(d / "t.js")], capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertIn("askc ok", r.stdout)
+    def test_persistence_messages_are_bilingual_and_visible(self):
+        self.assertIn('p.code==="needs_partition"', self.s)
+        for t in ("Rufus", "DD", "partition persistante", "القسم الدائم", "active après le redémarrage", "يعمل بعد إعادة التشغيل"): self.assertIn(t, self.s)
+        self.assertIn('p.state==="done"', self.s)
+        a = (H.parent / "clouddesk_agent.py").read_text(); self.assertIn("NEEDS-PARTITION", a)
 if __name__ == "__main__": unittest.main()
