@@ -98,12 +98,15 @@ class _Conn:
             if status >= 300: raise urllib.error.HTTPError(self.base + path, status, r.reason, r.msg, io.BytesIO(body))
             return status, body
 
+class NeedCode(Exception):
+    """The relay wants a fresh activation code (none sent, or it was wrong or expired). Nothing is retried until the owner enters a new one."""
+
 class Link:
     seen_ok = False   # set once the relay has answered in this run
     def __init__(self, relay: str, pubkey_b64: str, wait: int = 20, verifier_clock=time.time):
         self.relay, self.wait, self.id = relay.rstrip("/"), wait, load_identity()
         self.paired = False; self.fresh = False; self.v = Verifier(load_pubkey(pubkey_b64), verifier_clock, lambda: self.paired)
-        self.status = {"relay": "connecting", "linked": False, "pair_code": None, "since": None, "actions": []}
+        self.status = {"relay": "connecting", "linked": False, "pair_code": None, "registered": False, "pending_until": None, "since": None, "actions": []}
         self.stop = False; self.conn = _Conn(self.relay); self.action_lock = threading.Lock()
     def write_status(self, **kw):
         self.status.update(kw); self.status["t"] = time.time()
@@ -113,16 +116,33 @@ class Link:
         out = self.conn.request(method, path, data,
               {"Authorization": "Bearer " + self.id["secret"], "Content-Type": "application/json", "User-Agent": "clouddesk-link/1.0"}, timeout)   # Cloudflare answers 403 to the default Python-urllib UA
         self.seen_ok = True; return out
+    def _code(self) -> str:
+        try: c = (state_dir() / "activation-code").read_text().strip()
+        except OSError: return ""
+        return c if len(c) == 8 and c.isascii() and c.isdigit() else ""
     def register(self):
-        code = f"{secrets.randbelow(10**6):06d}"
+        """Send the one-shot 8-digit code from the activation-code file (empty when there is none: an already paired computer reconnects without one).
+        The file is deleted after ANY answer from the relay: a code is never sent twice. The computer then waits as 'pending' (30 min on the relay) for the owner's yes on WhatsApp."""
+        code, f = self._code(), state_dir() / "activation-code"
         try: _, body = self._http("POST", "/machine/register", {"machine_id": self.id["machine_id"], "pair_code": code, "secret": self.id["secret"]})
         except urllib.error.HTTPError as exc:
+            try: why = str(json.loads(exc.read() or b"{}").get("error", ""))
+            except (ValueError, OSError): why = ""
+            if exc.code in (400, 403, 410) and why in ("code needed", "code not valid"):
+                f.unlink(missing_ok=True)
+                if why == "code needed":   # already known and waiting (the link restarted while pending)? ask the relay before asking for a new code
+                    try:
+                        self.check_paired()
+                        if self.paired or self.status.get("pending_until"): self.write_status(relay="ok", registered=True, since=time.time()); return
+                    except urllib.error.HTTPError: pass
+                self.write_status(relay="needcode", registered=False); audit("code_needed", why=why); raise NeedCode(why)
             if exc.code == 403: raise ValueError("revoked") from None   # the relay refuses a revoked identity at register: same screen as 410 after a reboot
             raise
+        f.unlink(missing_ok=True)
         try: rj = json.loads(body or b"{}")
         except ValueError: rj = {}
         already = bool(rj.get("paired"))
-        self.write_status(relay="ok", pair_code=code, since=time.time()); audit("registered", machine_id=self.id["machine_id"])
+        self.write_status(relay="ok", registered=True, since=time.time(), pending_until=(float(rj["pending_until"]) / 1000.0 if rj.get("pending_until") else None)); audit("registered", machine_id=self.id["machine_id"])
         if already: self.set_paired(fresh=False, grant_until=(float(rj["grant_until"]) / 1000.0 if rj.get("grant_until") else None))
     def set_paired(self, fresh: bool, grant_until):
         """The relay confirmed the pairing tap. Only now may commands run and the install window start."""
@@ -134,6 +154,7 @@ class Link:
         code, body = self._http("GET", f"/machine/state?id={self.id['machine_id']}", timeout=15)
         d = json.loads(body or b"{}")
         if d.get("revoked"): raise ValueError("revoked")
+        if d.get("pending"): self.write_status(pending_until=float(d.get("pending_until") or 0) / 1000.0 or None)
         if d.get("paired"): self.set_paired(fresh=True, grant_until=(float(d["grant_until"]) / 1000.0 if d.get("grant_until") else None))
     def handle(self, req: dict) -> dict:
         why = self.v.check(req)
@@ -182,7 +203,9 @@ class Link:
             n += 1
             if max_loops and n > max_loops: break
             try:
-                if not self.status.get("pair_code"): self.register()
+                if not self.status.get("registered"):
+                    if self.status.get("relay") == "needcode" and not self._code(): time.sleep(2); continue   # wait for a new code on this computer, no relay traffic
+                    self.register()
                 if not self.paired:
                     self.check_paired(); self.write_status(relay="ok")
                     if not self.paired: time.sleep(3); continue
@@ -195,6 +218,7 @@ class Link:
                     except OSError as exc:
                         if getattr(exc, "code", None) not in outbox.DROP_CODES: outbox.add(resp); self.write_status(queued=outbox.pending())
                         raise
+            except NeedCode: continue
             except (urllib.error.URLError, OSError, ValueError) as exc:
                 if getattr(exc, "code", None) == 410 or str(exc) == "revoked":   # the owner revoked this computer: say so, ask rarely, never hammer the relay
                     if self.status.get("relay") != "revoked": audit("link_revoked")

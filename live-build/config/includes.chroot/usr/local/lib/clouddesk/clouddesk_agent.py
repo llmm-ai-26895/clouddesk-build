@@ -68,7 +68,7 @@ def read_link_state():
     try: d=json.loads((LINK_STATE/"link-state.json").read_text())
     except (OSError,ValueError):
         rs=relay_source(); return {"relay":"not started" if rs else "off","pair_code":None,"actions":[],"linked":False,"paused":(LINK_STATE/"link-pause").exists(),"relay_host":rs[0] if rs else None,"relay_source":rs[1] if rs else None}
-    o={k:d.get(k) for k in ("relay","linked","pair_code","since","actions","t","error","queued","running")}; o["paused"]=(LINK_STATE/"link-pause").exists(); rs=relay_source(); o["relay_host"],o["relay_source"]=(rs if rs else (None,None)); return o
+    o={k:d.get(k) for k in ("relay","linked","pair_code","since","actions","t","error","queued","running","pending_until")}; o["paused"]=(LINK_STATE/"link-pause").exists(); rs=relay_source(); o["relay_host"],o["relay_source"]=(rs if rs else (None,None)); return o
 
 def request_link_stop():
     try:
@@ -419,7 +419,7 @@ class Handler(BaseHTTPRequestHandler):
                 import clouddesk_net as _nt; net_ok=lambda: _nt.health().get("verdict")!="red"
             except Exception: net_ok=lambda: True
             try:
-                r=_ac.activate(LINK_STATE,net_ok=net_ok,audit=_core.audit)
+                r=_ac.activate(LINK_STATE,net_ok=net_ok,audit=_core.audit,code=str(payload.get("code") or ""))
             except (_ac.ActivateError,_dr.DirectoryError) as e:
                 self._send(200,json.dumps({"ok":False,"message":e.fr+" / "+e.ar}).encode()); return
             except Exception:

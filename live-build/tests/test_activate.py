@@ -7,6 +7,7 @@ from test_directory import ROOT, SIGN, NOW, make, pub
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 RELAY = Ed25519PrivateKey.generate()
 R = Path(__file__).resolve().parents[1] / "config/includes.chroot/usr/local"
+CODE = "12345678"
 def setup():
     d = Path(tempfile.mkdtemp()); c = d / "etc"; c.mkdir()
     (c / "directory-url").write_text("https://raw.example.org/dir.json\n"); (c / "directory-root").write_text(pub(ROOT) + "\n"); (c / "build-epoch").write_text(str(NOW - 86400)); (c / "relay-pubkey").write_text(pub(RELAY) + "\n")
@@ -26,7 +27,7 @@ class FakeOpener:
 class T(unittest.TestCase):
     def test_happy_path_writes_url_only_0600_and_audits(self):
         st, c = setup(); log = []
-        r = A.activate(st, c, fetcher=lambda u: make(seq=9), prover=good_prover, audit=lambda e, **k: log.append((e, k)), now=NOW)
+        r = A.activate(st, c, fetcher=lambda u: make(seq=9), prover=good_prover, audit=lambda e, **k: log.append((e, k)), now=NOW, code=CODE)
         self.assertEqual((r["relay_host"], r["seq"]), ("relay.example.org", 9))
         f = st / "relay.conf"; self.assertEqual(f.read_text(), "https://relay.example.org\n"); self.assertEqual(oct(os.stat(f).st_mode & 0o777), "0o600")
         self.assertFalse((st / "link.json").exists())                                    # the machine secret is never in this file or touched here
@@ -34,20 +35,35 @@ class T(unittest.TestCase):
     def test_relay_that_cannot_prove_identity_gets_nothing_written(self):
         st, c = setup(); log = []
         for prover in (lambda u, k: A.relay_proves_identity(u, k, opener=FakeOpener(Ed25519PrivateKey.generate())), lambda u, k: A.relay_proves_identity(u, k, opener=FakeOpener(RELAY, junk=True)), lambda u, k: A.relay_proves_identity(u, k, opener=FakeOpener(RELAY, status=500))):
-            with self.assertRaises(A.ActivateError) as e: A.activate(st, c, fetcher=lambda u: make(), prover=prover, audit=lambda *a, **k: log.append(k), now=NOW)
+            with self.assertRaises(A.ActivateError) as e: A.activate(st, c, fetcher=lambda u: make(), prover=prover, audit=lambda *a, **k: log.append(k), now=NOW, code=CODE)
             self.assertEqual(e.exception.code, "hello"); self.assertTrue(e.exception.fr and e.exception.ar)
         self.assertFalse((st / "relay.conf").exists())
     def test_failures_are_clean_and_write_nothing(self):
         st, c = setup()
-        with self.assertRaises(A.ActivateError) as e: A.activate(st, c, net_ok=lambda: False, now=NOW)
+        with self.assertRaises(A.ActivateError) as e: A.activate(st, c, net_ok=lambda: False, now=NOW, code=CODE)
         self.assertEqual(e.exception.code, "net")
-        with self.assertRaises(D.DirectoryError) as e: A.activate(st, c, fetcher=lambda u: make(signer=Ed25519PrivateKey.generate()), prover=good_prover, now=NOW)
+        with self.assertRaises(D.DirectoryError) as e: A.activate(st, c, fetcher=lambda u: make(signer=Ed25519PrivateKey.generate()), prover=good_prover, now=NOW, code=CODE)
         self.assertEqual(e.exception.code, "signature")
-        with self.assertRaises(D.DirectoryError) as e: A.activate(st, c, fetcher=lambda u: make(url="http://relay.example.org"), prover=good_prover, now=NOW)
+        with self.assertRaises(D.DirectoryError) as e: A.activate(st, c, fetcher=lambda u: make(url="http://relay.example.org"), prover=good_prover, now=NOW, code=CODE)
         self.assertEqual(e.exception.code, "url"); self.assertFalse((st / "relay.conf").exists())
         (Path(c) / "relay-pubkey").write_text("")
-        with self.assertRaises(A.ActivateError) as e: A.activate(st, c, fetcher=lambda u: make(), prover=good_prover, now=NOW)
+        with self.assertRaises(A.ActivateError) as e: A.activate(st, c, fetcher=lambda u: make(), prover=good_prover, now=NOW, code=CODE)
         self.assertEqual(e.exception.code, "nokey")
+    def test_code_is_validated_first_and_written_one_shot_0600_after_success(self):
+        st, c = setup(); calls = []
+        for bad in ("", "1234567", "123456789", "1234567a", "١٢٣٤٥٦٧٨", " "):
+            with self.assertRaises(A.ActivateError) as e: A.activate(st, c, fetcher=lambda u: calls.append(u), prover=good_prover, now=NOW, code=bad)
+            self.assertEqual(e.exception.code, "code"); self.assertTrue(e.exception.fr and e.exception.ar)
+        self.assertEqual(calls, []); self.assertFalse((st / "relay.conf").exists()); self.assertFalse((st / "activation-code").exists())
+        A.activate(st, c, fetcher=lambda u: make(seq=9), prover=good_prover, now=NOW, code=" 12345678 ")
+        f = st / "activation-code"; self.assertEqual(f.read_text(), "12345678\n"); self.assertEqual(oct(os.stat(f).st_mode & 0o777), "0o600")
+    def test_no_code_file_when_the_relay_fails_the_proof(self):
+        st, c = setup()
+        with self.assertRaises(A.ActivateError): A.activate(st, c, fetcher=lambda u: make(), prover=lambda u, k: False, now=NOW, code=CODE)
+        self.assertFalse((st / "activation-code").exists())
+    def test_code_never_in_audit(self):
+        st, c = setup(); log = []; A.activate(st, c, fetcher=lambda u: make(), prover=good_prover, audit=lambda e, **k: log.append((e, k)), now=NOW, code=CODE)
+        self.assertNotIn(CODE, repr(log))
     def test_hello_request_shape(self):
         o = FakeOpener(RELAY); self.assertTrue(A.relay_proves_identity("https://relay.example.org", pub(RELAY), nonce="ab" * 16, opener=o))
         self.assertEqual(o.urls, ["https://relay.example.org/machine/hello?n=" + "ab" * 16])

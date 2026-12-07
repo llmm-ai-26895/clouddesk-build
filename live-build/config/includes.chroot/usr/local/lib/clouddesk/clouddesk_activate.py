@@ -12,6 +12,7 @@ class ActivateError(Exception):
         "net": ("Pas d'Internet. Connecte-toi d'abord, puis réessaie.", "لا يوجد إنترنت. اتصل أولا ثم أعد المحاولة."),
         "hello": ("Le serveur de l'équipe n'a pas prouvé son identité: rien n'a été envoyé.", "خادم الفريق لم يثبت هويته: لم يُرسل شيء."),
         "nokey": ("Clé de l'équipe absente de cette image.", "مفتاح الفريق غير موجود في هذه الصورة."),
+        "code": ("Le code doit avoir 8 chiffres (celui reçu sur WhatsApp).", "يجب أن يتكون الرمز من 8 أرقام (الذي وصلك على واتساب)."),
         "write": ("Impossible d'enregistrer l'adresse sur cet ordinateur.", "تعذر حفظ العنوان على هذا الحاسوب."),
     }
     def __init__(self, code): super().__init__(code); self.code = code
@@ -42,14 +43,23 @@ def write_conf(state_dir: Path, url: str) -> None:
     with os.fdopen(fd, "w") as h: h.write(url + "\n")
     os.replace(tmp, state_dir / "relay.conf")
 
-def activate(state_dir: Path, conf_dir="/etc/clouddesk", net_ok=lambda: True, fetcher=D.fetch, prover=relay_proves_identity, audit=lambda *a, **k: None, now=None) -> dict:
-    """Return {"relay_host", "seq"} or raise DirectoryError / ActivateError (each with fr/ar). Writes relay.conf only after everything verified."""
+def write_code(state_dir: Path, code: str) -> None:
+    """One-shot file read by the link at its next start, sent once as pair_code, then deleted. 0600 from creation; never logged."""
+    state_dir = Path(state_dir); state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = state_dir / "activation-code.tmp"; fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as h: h.write(code + "\n")
+    os.replace(tmp, state_dir / "activation-code")
+
+def activate(state_dir: Path, conf_dir="/etc/clouddesk", net_ok=lambda: True, fetcher=D.fetch, prover=relay_proves_identity, audit=lambda *a, **k: None, now=None, code: str = "") -> dict:
+    """Return {"relay_host", "seq"} or raise DirectoryError / ActivateError (each with fr/ar). Writes relay.conf and the one-shot code file only after everything verified."""
+    code = str(code or "").strip()
+    if not (len(code) == 8 and code.isascii() and code.isdigit()): audit("activate", result="code"); raise ActivateError("code")
     if not net_ok(): audit("activate", result="net"); raise ActivateError("net")
     pub = _first(Path(conf_dir) / "relay-pubkey")
     if not pub: audit("activate", result="nokey"); raise ActivateError("nokey")
     try: d = D.resolve(state_dir, conf_dir, now=now, fetcher=fetcher)
     except D.DirectoryError as e: audit("activate", result="directory:" + e.code); raise
     if not prover(d["relay_url"], pub): audit("activate", result="hello", seq=d["seq"]); raise ActivateError("hello")
-    try: write_conf(state_dir, d["relay_url"])
+    try: write_conf(state_dir, d["relay_url"]); write_code(state_dir, code)
     except OSError: audit("activate", result="write", seq=d["seq"]); raise ActivateError("write") from None
     audit("activate", result="ok", seq=d["seq"]); return {"relay_host": d["relay_url"].split("//", 1)[1].split("/")[0], "seq": d["seq"]}
