@@ -8,7 +8,7 @@ tools in clouddesk_admin_tools run; there is no shell. Status for the on-screen 
 Stop: create the file `link-stop` in the state dir (the on-screen Stop button does this) or send SIGTERM.
 """
 from __future__ import annotations
-import argparse, base64, hashlib, hmac, json, os, random, secrets, signal, sys, time, urllib.request, urllib.error
+import argparse, base64, hashlib, hmac, http.client, io, json, os, random, secrets, signal, sys, time, urllib.parse, urllib.request, urllib.error
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clouddesk_admin_core as core
@@ -62,23 +62,56 @@ class Verifier:
         if tool not in tools.TOOLS and tool != "chat": return "unknown tool"
         self.seen.add(rid); return None
 
-def backoff_delay(fails: int) -> float:
-    return min(60.0, 2.0 * (2 ** min(max(fails, 1) - 1, 5))) + random.uniform(0, 1.5)
+def backoff_delay(fails: int, cap: float = 60.0) -> float:
+    """2 s growing to `cap` with jitter. The cap is 15 s once the relay has answered in this run (a short blip must not cost a minute), 60 s before that."""
+    return min(cap, 2.0 * (2 ** min(max(fails, 1) - 1, 5))) + random.uniform(0, 1.5)
+
+class _Conn:
+    """One persistent HTTP(S) connection to the relay (keep-alive): no new TLS handshake for every poll/result on slow links.
+    A reused connection that the server already closed is reopened and the request sent once more (the relay treats result posts as idempotent
+    by id and a poll as a fresh ask). Timeouts are NOT retried. Errors keep the urllib types the Link already handles (HTTPError with .code, URLError/OSError)."""
+    def __init__(self, base: str):
+        u = urllib.parse.urlsplit(base); self.https = u.scheme == "https"; self.host = u.hostname or ""; self.port = u.port or (443 if self.https else 80)
+        self.prefix = u.path.rstrip("/"); self.base = base.rstrip("/"); self.c = None
+    def close(self):
+        c, self.c = self.c, None
+        if c is not None:
+            try: c.close()
+            except OSError: pass
+    def request(self, method: str, path: str, data, headers: dict, timeout: float):
+        for attempt in (0, 1):
+            reused = self.c is not None
+            if self.c is None: self.c = (http.client.HTTPSConnection if self.https else http.client.HTTPConnection)(self.host, self.port, timeout=timeout)
+            try:
+                self.c.timeout = timeout
+                if self.c.sock is not None: self.c.sock.settimeout(timeout)
+                self.c.request(method, self.prefix + path, body=data, headers=headers)
+                r = self.c.getresponse(); body = r.read(); status = r.status
+                if r.will_close: self.close()
+            except TimeoutError: self.close(); raise
+            except (http.client.HTTPException, OSError) as exc:
+                self.close()
+                if attempt == 0 and reused: continue
+                if isinstance(exc, OSError): raise
+                raise urllib.error.URLError(exc)
+            if status >= 300: raise urllib.error.HTTPError(self.base + path, status, r.reason, r.msg, io.BytesIO(body))
+            return status, body
 
 class Link:
+    seen_ok = False   # set once the relay has answered in this run
     def __init__(self, relay: str, pubkey_b64: str, wait: int = 20, verifier_clock=time.time):
         self.relay, self.wait, self.id = relay.rstrip("/"), wait, load_identity()
         self.paired = False; self.fresh = False; self.v = Verifier(load_pubkey(pubkey_b64), verifier_clock, lambda: self.paired)
         self.status = {"relay": "connecting", "linked": False, "pair_code": None, "since": None, "actions": []}
-        self.stop = False
+        self.stop = False; self.conn = _Conn(self.relay)
     def write_status(self, **kw):
         self.status.update(kw); self.status["t"] = time.time()
         tmp = state_dir() / "link-state.json.tmp"; tmp.write_text(json.dumps(self.status)); os.replace(tmp, state_dir() / "link-state.json")
     def _http(self, method, path, body=None, timeout=40):
         data = json.dumps(body).encode() if body is not None else None
-        r = urllib.request.Request(self.relay + path, data=data, method=method,
-              headers={"Authorization": "Bearer " + self.id["secret"], "Content-Type": "application/json", "User-Agent": "clouddesk-link/1.0"})   # Cloudflare answers 403 to the default Python-urllib UA
-        with urllib.request.urlopen(r, timeout=timeout) as x: return x.status, (x.read() or b"")
+        out = self.conn.request(method, path, data,
+              {"Authorization": "Bearer " + self.id["secret"], "Content-Type": "application/json", "User-Agent": "clouddesk-link/1.0"}, timeout)   # Cloudflare answers 403 to the default Python-urllib UA
+        self.seen_ok = True; return out
     def register(self):
         code = f"{secrets.randbelow(10**6):06d}"
         _, body = self._http("POST", "/machine/register", {"machine_id": self.id["machine_id"], "pair_code": code, "secret": self.id["secret"]})
@@ -154,8 +187,11 @@ class Link:
                         if getattr(exc, "code", None) not in outbox.DROP_CODES: outbox.add(resp); self.write_status(queued=outbox.pending())
                         raise
             except (urllib.error.URLError, OSError, ValueError) as exc:
+                if getattr(exc, "code", None) == 410 or str(exc) == "revoked":   # the owner revoked this computer: say so, ask rarely, never hammer the relay
+                    if self.status.get("relay") != "revoked": audit("link_revoked")
+                    self.write_status(relay="revoked", linked=False); time.sleep(60 + random.uniform(0, 5)); continue
                 fails += 1; self.write_status(relay="down", error=str(exc)[:80])
-                time.sleep(backoff_delay(fails))   # 2 s growing to 60 s with jitter; any success resets it
+                time.sleep(backoff_delay(fails, 15.0 if self.seen_ok else 60.0))   # 2 s growing to 15 s (60 s before the relay ever answered), with jitter; any success resets it
         outbox.clear(); self.write_status(relay="stopped", queued=0); audit("link_stopped")
 
 def main(argv=None) -> int:

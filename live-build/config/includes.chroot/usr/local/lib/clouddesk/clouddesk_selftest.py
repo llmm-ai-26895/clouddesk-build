@@ -45,6 +45,7 @@ def check_link(link: dict | None) -> dict:
     if not isinstance(link, dict): return _dot("link", "grey", *GREY)
     r = link.get("relay"); q = link.get("queued")
     if isinstance(q, int) and not isinstance(q, bool) and q > 0 and r != "ok": return _dot("link", "orange", f"Réseau coupé : {min(q, 10)} résultat(s) en attente", f"الشبكة مقطوعة: {min(q, 10)} نتيجة في الانتظار")
+    if r == "revoked": return _dot("link", "red", "Cet ordinateur a été déconnecté de l’équipe", "تم فصل هذا الحاسوب عن الفريق")
     if r == "ok": return _dot("link", "green", "Lien équipe actif", "رابط الفريق نشط")
     if r in ("off", None): return _dot("link", "orange", "Lien équipe non configuré", "رابط الفريق غير مُعدّ")
     if r == "not started": return _dot("link", "orange", "Lien équipe en démarrage", "رابط الفريق قيد البدء")
