@@ -4,7 +4,7 @@
 # Safety: only when a greeter session exists and no real user session does; at most 3 restarts per 10 minutes (no loop if autologin is broken).
 STAMPS=/run/clouddesk-session-guard.stamps
 while :; do
-    sleep 3
+    sleep 1
     S=$(loginctl list-sessions --no-legend 2>/dev/null) || continue
     echo "$S" | grep -q . || continue
     HAS_GREETER=0; HAS_USER=0
@@ -13,7 +13,7 @@ while :; do
         case "$c" in greeter) HAS_GREETER=1 ;; user) HAS_USER=1 ;; esac
     done
     [ "$HAS_GREETER" = 1 ] && [ "$HAS_USER" = 0 ] || continue
-    sleep 2
+    sleep 1
     # recheck right before acting (closes the race: the person may have logged in again during the pause)
     HAS_USER=0; HAS_GREETER=0
     for id in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
@@ -27,6 +27,7 @@ while :; do
     RECENT=$(awk -v n="$NOW" 'n-$1<600' "$STAMPS" | wc -l)
     if [ "$RECENT" -lt 3 ]; then
         awk -v n="$NOW" 'n-$1<600' "$STAMPS" > "$STAMPS.t"; echo "$NOW" >> "$STAMPS.t"; mv "$STAMPS.t" "$STAMPS"
+        logger -t clouddesk-session-guard "greeter without a user session: restarting lightdm to autologin" 2>/dev/null
         systemctl restart lightdm
         sleep 15
     fi

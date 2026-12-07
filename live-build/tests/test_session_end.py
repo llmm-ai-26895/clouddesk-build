@@ -41,12 +41,17 @@ class T(unittest.TestCase):
     def test_finish_runs_only_the_real_command_with_fixed_flags(self):
         self.assertEqual(se.KINDS, {"halt": "--halt", "reboot": "--reboot", "logout": "--logout"}); src = Path(se.__file__).read_text()
         self.assertNotIn("shell=True", src); self.assertNotIn("os.system", src)
+    def test_panel_has_a_logout_button_that_opens_the_logout_window(self):
+        h = (R / "usr/local/lib/clouddesk/index.html").read_text(); self.assertIn('id="sm-logout"', h); self.assertIn('window.open("/end.html?kind=logout")', h)
+    def test_logout_without_persistence_is_one_plain_step_not_tout_effacer(self):
+        e = (R / "usr/local/lib/clouddesk/end.html").read_text(); self.assertNotIn("Tout effacer", e); self.assertIn("Continuer sans enregistrer", e)
+        self.assertIn("if(!s.persist){btn(\"Continuer sans enregistrer", e)   # no second confirm screen when nothing on a disk is erased
     def test_wrapper_and_guard_and_panel_wiring(self):
         w = (R / "usr/local/bin/xfce4-session-logout").read_text(); self.assertIn("end.html?kind=", w); self.assertIn("exec \"$REAL\"", w); self.assertIn("--suspend", w)
         g = (R / "usr/local/bin/clouddesk-session-guard").read_text(); self.assertIn("/tmp/clouddesk-ending", g)
         self.assertTrue(os.access(R / "usr/local/bin/xfce4-session-logout", os.X_OK))
         h = (R / "usr/local/lib/clouddesk/index.html").read_text(); self.assertIn("/end.html?kind=halt", h); self.assertIn("/end.html?kind=reboot", h)
         e = (R / "usr/local/lib/clouddesk/end.html").read_text()
-        for t in ("Enregistrer le travail de l’équipe / حفظ العمل", "Tout effacer / مسح كل شيء", "Annuler / إلغاء"): self.assertIn(t, e)
+        for t in ("Enregistrer le travail de l’équipe / حفظ العمل", "Continuer sans enregistrer / المتابعة بدون حفظ", "Effacer le travail de l’équipe sur la clé / مسح عمل الفريق من المفتاح", "Annuler / إلغاء"): self.assertIn(t, e)
         self.assertIn("dom.allow_scripts_to_close_windows", (R / "usr/local/bin/clouddesk-dock").read_text())
 if __name__ == "__main__": unittest.main()
