@@ -21,9 +21,12 @@ MSG = {"green": ("Réseau OK", "الشبكة جيدة"), "orange": ("Réseau len
 
 def _gateway() -> tuple:
     r = core.run(["ip", "-4", "route", "show", "default"], 5)
-    m = re.search(r"default via (\S+) dev (\S+)", r.get("stdout", "") or "")
-    if not m or not IP4.fullmatch(m.group(1)) or not IF_RE.fullmatch(m.group(2)): return None, None
-    return m.group(1), m.group(2)
+    out = r.get("stdout", "") or ""
+    m = re.search(r"default via (\S+) dev (\S+)", out)
+    if m and IP4.fullmatch(m.group(1)) and IF_RE.fullmatch(m.group(2)): return m.group(1), m.group(2)
+    m = re.search(r"default dev (\S+)", out)   # USB tethering, phone hotspots and PPP often have a default route with no gateway address
+    if m and IF_RE.fullmatch(m.group(1)): return None, m.group(1)
+    return None, None
 
 def _ping(ip: str, n: int = 3) -> dict:
     if not IP4.fullmatch(ip): return {"ok": False}
@@ -72,20 +75,25 @@ def _wifi(ifname: str | None) -> dict:
 
 def _verdict(res: dict) -> str:
     gw, wan, dns = res["gateway"], res["internet"], res["dns"]
-    if res.get("gateway_ip") is None or not wan["ok"]: return "red"
+    if res.get("iface") is None or not wan["ok"]: return "red"
     slow = (gw.get("loss_pct") or 0) > 10 or (wan.get("loss_pct") or 0) > 10 or (wan.get("avg_ms") or 0) > 300 or not dns["ok"]
     return "orange" if slow else "green"
 
 def _measure() -> dict:
     gip, ifn = _gateway()
-    gw = _ping(gip) if gip else {"ok": False}
+    gw = _ping(gip) if gip else ({"ok": True, "loss_pct": 0.0, "avg_ms": None} if ifn else {"ok": False})   # a default route with no gateway address counts as a router
     anchors = [_ping(a) for a in ANCHOR_PING]
     okp = [a for a in anchors if a["ok"]]
+    tl = None
+    if not okp:   # many Wi-Fi networks drop ICMP: a verified HTTPS handshake (needs DNS and a real certificate, so a captive portal fails it) also proves internet
+        tl = [_tls(h) for h in TLS_HOSTS]
+        okt = [t for t in tl if t["ok"]]
+        if okt: okp = [{"ok": True, "loss_pct": 0.0, "avg_ms": float(min(t["ms"] for t in okt if t["ms"] is not None) if any(t["ms"] is not None for t in okt) else 0)}]
     wan = {"ok": bool(okp), "loss_pct": min((a["loss_pct"] for a in okp), default=100.0), "avg_ms": min((a["avg_ms"] for a in okp if a["avg_ms"] is not None), default=None)} if okp else {"ok": False, "loss_pct": 100.0, "avg_ms": None}
     cfg = _resolver(); rs = ([cfg] if cfg else []) + [r for r in DNS_RESOLVERS if r != cfg]
     dq = [{"resolver": "configured" if r == cfg else r, "name": n, **_dns(r, n)} for r in rs[:3] for n in DNS_NAMES[:1]]
     dns_ok = bool([q for q in dq if q["resolver"] == "configured" and q["ok"]]) if cfg else False
-    tl = [_tls(h) for h in TLS_HOSTS] if wan["ok"] else []
+    if tl is None: tl = [_tls(h) for h in TLS_HOSTS] if wan["ok"] else []
     res = {"gateway_ip": gip, "iface": ifn, "gateway": gw, "internet": wan, "dns": {"ok": dns_ok, "queries": dq}, "tls": tl, "link": _wifi(ifn)}
     res["verdict"] = _verdict(res); res["label_fr"], res["label_ar"] = MSG[res["verdict"]]
     return res

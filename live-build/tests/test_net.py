@@ -39,7 +39,14 @@ class T(unittest.TestCase):
         r, _ = self.run_health(); self.assertEqual(r["verdict"], "green"); self.assertEqual(r["link"]["signal_dbm"], -61)
         self.assertIn("Réseau OK", r["label_fr"])
     def test_red_when_no_internet(self):
-        r, _ = self.run_health(ping=PING_BAD); self.assertEqual(r["verdict"], "red")
+        with mock.patch.object(nt, "_tls", return_value={"ok": False, "ms": None}):
+            r, _ = self.run_health(ping=PING_BAD)
+        self.assertEqual(r["verdict"], "red")
+    def test_icmp_blocked_but_https_works_is_not_red(self):
+        r, _ = self.run_health(ping=PING_BAD); self.assertTrue(r["internet"]["ok"]); self.assertNotEqual(r["verdict"], "red"); self.assertEqual(r["internet"]["avg_ms"], 40.0)
+    def test_default_route_without_gateway_address_is_not_red(self):
+        r, calls = self.run_health(route="default dev usb0 scope link\n"); self.assertEqual(r["iface"], "usb0"); self.assertIsNone(r["gateway_ip"]); self.assertNotEqual(r["verdict"], "red"); self.assertTrue(r["gateway"]["ok"])
+        self.assertNotIn("None", {c[-1] for c in calls if c[0] == "ping"})
     def test_red_when_no_gateway(self):
         r, _ = self.run_health(route=""); self.assertEqual(r["verdict"], "red"); self.assertIsNone(r["gateway_ip"])
     def test_orange_when_dns_fails(self):
