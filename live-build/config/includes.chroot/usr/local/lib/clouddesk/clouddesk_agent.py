@@ -177,6 +177,16 @@ def results_list():
             out.append({"name":e.name,"size":e.stat().st_size,"mtime":int(e.stat().st_mtime)})
     except OSError: pass
     return out
+BROWSER_OK=frozenset(".txt .log .json .pdf .png .jpg .jpeg .gif .webp .mp3 .wav .ogg .flac .mp4 .webm".split())  # Firefox shows these itself; csv/md/office/mkv would only start a download there
+def file_commands(f):
+    """Commands to open one results file. Browser-viewable types go to Firefox directly (the ISO has no default application for exo-open/xdg-open, which then ask the person to pick one); other types use the opener."""
+    out=[]
+    if f.suffix.lower() in BROWSER_OK:
+        for b in BROWSERS[:3]:
+            if os.access(b,os.X_OK): out.append([b,"--new-window",f.as_uri()]); break
+    o=find_opener()
+    if o: out.append([o,str(f)])
+    return out
 def results_open(name):
     """Open one regular file of the results folder in the user's session (the panel asks the person first)."""
     r=results_root()
@@ -185,10 +195,13 @@ def results_open(name):
     if f.is_symlink() or not f.is_file(): return 404,{"ok":False,"error":"File not found"}
     if f.suffix.lower() not in OPEN_OK: return 415,{"ok":False,"error":"Fichier non ouvrable ici (documents, images, texte, audio, vidéo, PDF seulement) / لا يمكن فتح هذا النوع هنا"}
     if f.stat().st_mode&0o111: return 415,{"ok":False,"error":"Fichier exécutable refusé / ملف تنفيذي مرفوض"}
-    opener=find_opener()
-    if not opener: return 503,{"ok":False,"error":"No opener installed"}
-    try: subprocess.Popen([opener,str(f)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
-    except OSError: return 503,{"ok":False,"error":"Could not open the file"}
+    cmds=file_commands(f)
+    if not cmds: return 503,{"ok":False,"error":"No opener installed"}
+    started=False
+    for cmd in cmds:
+        try: subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True); started=True; break
+        except OSError: continue
+    if not started: return 503,{"ok":False,"error":"Could not open the file"}
     import clouddesk_admin_core as core; core.audit("local_open_result",name=name[:80])
     return 200,{"ok":True}
 

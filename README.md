@@ -27,7 +27,7 @@ Le profil lean contient maintenant `firefox-esr`, appelé par le lanceur du tabl
 
 ## Tests de source
 
-La commande `./verify-source.sh` a réussi sur cette version : 330 tests unitaires, syntaxe Python et shell. Le workflow GitHub Actions de v7.2.1 se déclenche uniquement à la demande, garde l’artefact 1 jour, limite le job à 180 minutes et utilise un manifeste SHA-256 portable. Le workflow n’a pas été lancé. Ces contrôles de source ne compilent pas l’image, ne la démarrent pas dans une VM et ne testent pas le Wi-Fi matériel.
+La commande `./verify-source.sh` a réussi sur cette version : 331 tests unitaires, syntaxe Python et shell. Le workflow GitHub Actions de v7.2.1 se déclenche uniquement à la demande, garde l’artefact 1 jour, limite le job à 180 minutes et utilise un manifeste SHA-256 portable. Le workflow n’a pas été lancé. Ces contrôles de source ne compilent pas l’image, ne la démarrent pas dans une VM et ne testent pas le Wi-Fi matériel.
 
 ## Route CI préparée, non exécutée
 

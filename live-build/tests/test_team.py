@@ -39,7 +39,7 @@ class Res(unittest.TestCase):
             for bad in ("p.html", "p.svg", "x.desktop", "run.sh", "p.txt", "../x", "lnk", ".hid", "", "a/b", 5, "missing"): self.assertNotEqual(a.results_open(bad)[0], 200, bad)
             P.assert_not_called()
             with mock.patch.object(a.os, "access", return_value=True): self.assertEqual(a.results_open("a.txt")[0], 200)
-            self.assertEqual(P.call_args[0][0][0], "/usr/bin/xdg-open")
+            self.assertEqual(P.call_args[0][0][:2], ["/usr/bin/firefox-esr", "--new-window"]); self.assertTrue(P.call_args[0][0][2].startswith("file://") and P.call_args[0][0][2].endswith("/a.txt"))
     def test_panel_asks_before_opening(self):
         h = (R / "usr/local/lib/clouddesk/index.html").read_text(); self.assertIn("await askc(", h); self.assertIn('/api/open', h)
     def test_opener_falls_back_to_exo_open_and_slim_has_xdg_utils(self):
@@ -67,4 +67,13 @@ class Res(unittest.TestCase):
         with mock.patch.object(a.os, "access", side_effect=lambda p, m: p == "/usr/bin/exo-open"):
             self.assertEqual(a.preview_commands("u"), [["/usr/bin/exo-open", "u"]])
         with mock.patch.object(a.os, "access", return_value=False): self.assertEqual(a.preview_commands("u"), [])
+    def test_result_files_open_in_firefox_when_viewable_else_opener(self):
+        import clouddesk_agent as a
+        have = {"/usr/bin/firefox-esr", "/usr/bin/xdg-open"}
+        with mock.patch.object(a.os, "access", side_effect=lambda p, m: p in have):
+            c = a.file_commands(Path("/tmp/x y.pdf"))
+            self.assertEqual(c[0], ["/usr/bin/firefox-esr", "--new-window", "file:///tmp/x%20y.pdf"]); self.assertEqual(c[1], ["/usr/bin/xdg-open", "/tmp/x y.pdf"])
+            for e in (".docx", ".csv", ".md", ".mkv", ".odt"): self.assertEqual(a.file_commands(Path("/tmp/a" + e)), [["/usr/bin/xdg-open", "/tmp/a" + e]])
+            for e in a.BROWSER_OK: self.assertIn(e, a.OPEN_OK)
+        with mock.patch.object(a.os, "access", return_value=False): self.assertEqual(a.file_commands(Path("/tmp/a.pdf")), [])
 if __name__ == "__main__": unittest.main()
