@@ -18,7 +18,7 @@ class T(unittest.TestCase):
                          "etc/sudoers": "x", "usr/lib/live/config/0040-sudo": "NOPASSWD"}.items():
             if rel == drop: continue
             (r / rel).parent.mkdir(parents=True, exist_ok=True); (r / rel).write_text(txt)
-        pk = d / "pk"; pk.write_text("\n".join("%s\t1.0" % p for p in "user-setup sudo live-config live-boot lightdm lightdm-gtk-greeter xfce4-session xfce4-terminal task-xfce-desktop network-manager wpasupplicant firefox-esr ntfs-3g python3-cryptography".split()) + "\n"); return pk, r
+        pk = d / "pk"; pk.write_text("\n".join("%s\t1.0" % p for p in "user-setup sudo live-config live-boot lightdm lightdm-gtk-greeter xfce4-session xfce4-terminal task-xfce-desktop network-manager wpasupplicant firefox-esr ntfs-3g xdg-utils python3-cryptography".split()) + "\n"); return pk, r
     def run_v(self, pk, r): return subprocess.run(["sh", str(B / "verify-image.sh"), str(pk), str(r)], capture_output=True, text=True)
     def test_verify_image_accepts_a_good_image(self):
         pk, r = self.fake_root(); self.assertEqual(self.run_v(pk, r).returncode, 0)

@@ -35,6 +35,7 @@ firmware-misc-nonfree
 firmware-intel-misc
 firmware-libertas
 firmware-ti-connectivity
+xdg-utils
 parted
 e2fsprogs
 fdisk

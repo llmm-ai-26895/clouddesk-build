@@ -9,6 +9,11 @@ HOST="127.0.0.1"; PORT=8765; BASE_URL=f"http://{HOST}:{PORT}"
 IP_BIN="/usr/sbin/ip"; IW_BIN="/usr/sbin/iw"; NMCLI="/usr/bin/nmcli"; RFKILL="/usr/sbin/rfkill"; NMEDIT="/usr/bin/nm-connection-editor"
 BROWSERS=("/usr/bin/firefox-esr","/usr/bin/firefox","/usr/bin/chromium","/usr/bin/xdg-open"); UI_PATH=Path(__file__).resolve().with_name("index.html"); MAX_BODY=768; MAX_TOOL_BODY=8192
 
+OPENERS=("/usr/bin/xdg-open","/usr/bin/exo-open")  # xdg-utils is a Recommends only (missing in slim before this fix): fall back to exo-open (exo-utils is always present)
+def find_opener():
+    for o in OPENERS:
+        if os.access(o,os.X_OK): return o
+    return None
 def find_browser():
     for b in BROWSERS:
         if os.access(b,os.X_OK): return b
@@ -171,8 +176,8 @@ def results_open(name):
     if f.is_symlink() or not f.is_file(): return 404,{"ok":False,"error":"File not found"}
     if f.suffix.lower() not in OPEN_OK: return 415,{"ok":False,"error":"Fichier non ouvrable ici (documents, images, texte, audio, vidéo, PDF seulement) / لا يمكن فتح هذا النوع هنا"}
     if f.stat().st_mode&0o111: return 415,{"ok":False,"error":"Fichier exécutable refusé / ملف تنفيذي مرفوض"}
-    opener="/usr/bin/xdg-open"
-    if not os.access(opener,os.X_OK): return 503,{"ok":False,"error":"No opener installed"}
+    opener=find_opener()
+    if not opener: return 503,{"ok":False,"error":"No opener installed"}
     try: subprocess.Popen([opener,str(f)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
     except OSError: return 503,{"ok":False,"error":"Could not open the file"}
     import clouddesk_admin_core as core; core.audit("local_open_result",name=name[:80])
@@ -333,9 +338,12 @@ class Handler(BaseHTTPRequestHandler):
             import clouddesk_person as pn; code,obj=pn.person_api(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/preview":
             import clouddesk_preview as pv; code,obj=pv.preview_api(payload)
-            if obj.pop("open",False) and os.access("/usr/bin/xdg-open",os.X_OK):
-                try: subprocess.Popen(["/usr/bin/xdg-open",pv.BASE_URL],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
-                except OSError: pass
+            if obj.pop("open",False):
+                op=find_opener(); ok=False
+                if op:
+                    try: subprocess.Popen([op,pv.BASE_URL],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True); ok=True
+                    except OSError: pass
+                if not ok: obj["open_failed"]=True; obj["url"]=pv.BASE_URL
             self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/lan" and isinstance(payload,dict):
             import clouddesk_lan as ln; code,obj=ln.lan_api(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return

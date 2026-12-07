@@ -22,6 +22,22 @@ class T(unittest.TestCase):
         self.assertEqual(subprocess.run(["sh", "-n", str(s)]).returncode, 0)
         t = s.read_text(); self.assertIn("Résultats-équipe", t); self.assertIn("نتائج الفريق", t)
         self.assertTrue((R / "etc/xdg/autostart/clouddesk-desktop-setup.desktop").exists())
+    def test_opener_falls_back_to_exo_open_and_slim_has_xdg_utils(self):
+        import clouddesk_agent as a
+        have = {"/usr/bin/exo-open"}
+        with mock.patch.object(a.os, "access", side_effect=lambda p, m: p in have):
+            self.assertEqual(a.find_opener(), "/usr/bin/exo-open")
+        have = {"/usr/bin/xdg-open", "/usr/bin/exo-open"}
+        with mock.patch.object(a.os, "access", side_effect=lambda p, m: p in have):
+            self.assertEqual(a.find_opener(), "/usr/bin/xdg-open")
+        with mock.patch.object(a.os, "access", return_value=False): self.assertIsNone(a.find_opener())
+        root = Path(__file__).resolve().parents[1]
+        self.assertIn("xdg-utils", (root / "profiles/slim.list.chroot").read_text().split())
+        self.assertIn("xdg-utils", (root / "verify-image.sh").read_text())
+    def test_preview_open_failure_is_shown_in_the_panel(self):
+        h = (R / "usr/local/lib/clouddesk/index.html").read_text(); a = (R / "usr/local/lib/clouddesk/clouddesk_agent.py").read_text()
+        self.assertIn("open_failed", h); self.assertIn("Impossible d’ouvrir la fenêtre", h); self.assertIn("تعذر فتح النافذة", h)
+        self.assertIn('obj["open_failed"]=True', a); self.assertNotIn('os.access("/usr/bin/xdg-open"', a)
 if __name__ == "__main__": unittest.main()
 
 import sys, os, tempfile
@@ -42,4 +58,20 @@ class Res(unittest.TestCase):
             self.assertEqual(P.call_args[0][0][0], "/usr/bin/xdg-open")
     def test_panel_asks_before_opening(self):
         h = (R / "usr/local/lib/clouddesk/index.html").read_text(); self.assertIn("await askc(", h); self.assertIn('/api/open', h)
+    def test_opener_falls_back_to_exo_open_and_slim_has_xdg_utils(self):
+        import clouddesk_agent as a
+        have = {"/usr/bin/exo-open"}
+        with mock.patch.object(a.os, "access", side_effect=lambda p, m: p in have):
+            self.assertEqual(a.find_opener(), "/usr/bin/exo-open")
+        have = {"/usr/bin/xdg-open", "/usr/bin/exo-open"}
+        with mock.patch.object(a.os, "access", side_effect=lambda p, m: p in have):
+            self.assertEqual(a.find_opener(), "/usr/bin/xdg-open")
+        with mock.patch.object(a.os, "access", return_value=False): self.assertIsNone(a.find_opener())
+        root = Path(__file__).resolve().parents[1]
+        self.assertIn("xdg-utils", (root / "profiles/slim.list.chroot").read_text().split())
+        self.assertIn("xdg-utils", (root / "verify-image.sh").read_text())
+    def test_preview_open_failure_is_shown_in_the_panel(self):
+        h = (R / "usr/local/lib/clouddesk/index.html").read_text(); a = (R / "usr/local/lib/clouddesk/clouddesk_agent.py").read_text()
+        self.assertIn("open_failed", h); self.assertIn("Impossible d’ouvrir la fenêtre", h); self.assertIn("تعذر فتح النافذة", h)
+        self.assertIn('obj["open_failed"]=True', a); self.assertNotIn('os.access("/usr/bin/xdg-open"', a)
 if __name__ == "__main__": unittest.main()

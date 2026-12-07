@@ -108,7 +108,7 @@ setInterval(async()=>{try{const d=await (await fetch("/api/end-pending",{cache:"
 (()=>{const g=id=>document.getElementById(id),H={"Content-Type":"application/json","Authorization":"Bearer "+token};
 const NO="Aucun aperçu prêt / لا توجد معاينة جاهزة";
 async function show(){const o=g("sm-pvout");try{const d=await (await fetch("/api/preview",{cache:"no-store"})).json();o.textContent=d.running?"En cours / قيد التشغيل":(d.ready?"Prêt / جاهز":NO)}catch(_){o.textContent="Indisponible / غير متاح"}}
-async function post(op){const o=g("sm-pvout");try{const r=await fetch("/api/preview",{method:"POST",headers:H,body:JSON.stringify({op})});const d=await r.json();if(!d.ok&&d.message_fr)o.textContent=d.message_fr+" / "+d.message_ar;else show()}catch(_){o.textContent="Indisponible / غير متاح"}}
+async function post(op){const o=g("sm-pvout");try{const r=await fetch("/api/preview",{method:"POST",headers:H,body:JSON.stringify({op})});const d=await r.json();if(!d.ok&&d.message_fr)o.textContent=d.message_fr+" / "+d.message_ar;else if(d.open_failed){show().then(()=>{o.textContent="Impossible d’ouvrir la fenêtre. Ouvre "+d.url+" dans Firefox. / تعذر فتح النافذة. افتح "+d.url+" في فايرفوكس."})}else show()}catch(_){o.textContent="Indisponible / غير متاح"}}
 g("sm-pvopen").onclick=async()=>{if(await askc("Cette page a été créée par l’équipe. Elle s’ouvre isolée, sans accès à tes fichiers ni à Internet. / أنشأ الفريق هذه الصفحة. تفتح معزولة بلا وصول إلى ملفاتك أو الإنترنت."))post("start")};
 g("sm-pvstop").onclick=()=>post("stop");
 g("sm-pv").addEventListener("toggle",()=>{if(g("sm-pv").open)show()})})();
