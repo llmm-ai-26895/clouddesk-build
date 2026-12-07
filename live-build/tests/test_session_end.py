@@ -46,6 +46,10 @@ class T(unittest.TestCase):
     def test_logout_without_persistence_is_one_plain_step_not_tout_effacer(self):
         e = (R / "usr/local/lib/clouddesk/end.html").read_text(); self.assertNotIn("Tout effacer", e); self.assertIn("Continuer sans enregistrer", e)
         self.assertIn("if(!s.persist){btn(\"Continuer sans enregistrer", e)   # no second confirm screen when nothing on a disk is erased
+    def test_panel_has_no_wifi_list_but_keeps_the_internet_test(self):
+        h = (R / "usr/local/lib/clouddesk/index.html").read_text(); btn = h.split('g("sm-net").onclick')[1].split('g("sm-stop")')[0]
+        self.assertNotIn("sm-list", h); self.assertNotIn("/api/wifi", btn)       # the tray icon handles Wi-Fi
+        self.assertIn('id="sm-net"', h); self.assertIn('post("/api/repair"', btn)  # the Internet test stays
     def test_wrapper_and_guard_and_panel_wiring(self):
         w = (R / "usr/local/bin/xfce4-session-logout").read_text(); self.assertIn("end.html?kind=", w); self.assertIn("exec \"$REAL\"", w); self.assertIn("--suspend", w)
         g = (R / "usr/local/bin/clouddesk-session-guard").read_text(); self.assertIn("/tmp/clouddesk-ending", g)
