@@ -14,6 +14,15 @@ def find_opener():
     for o in OPENERS:
         if os.access(o,os.X_OK): return o
     return None
+def preview_commands(url):
+    """Commands to try, in order, to show the preview. The browser is started directly: exo-open/xdg-open need a configured
+    default browser (the ISO has none: exo-open then shows a 'choose a favourite application' dialog). The opener is the last resort."""
+    out=[]
+    for b in BROWSERS[:3]:
+        if os.access(b,os.X_OK): out.append([b,"--new-window",url]); break
+    o=find_opener()
+    if o: out.append([o,url])
+    return out
 def find_browser():
     for b in BROWSERS:
         if os.access(b,os.X_OK): return b
@@ -339,10 +348,10 @@ class Handler(BaseHTTPRequestHandler):
         if pth=="/api/preview":
             import clouddesk_preview as pv; code,obj=pv.preview_api(payload)
             if obj.pop("open",False):
-                op=find_opener(); ok=False
-                if op:
-                    try: subprocess.Popen([op,pv.BASE_URL],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True); ok=True
-                    except OSError: pass
+                ok=False
+                for cmd in preview_commands(pv.BASE_URL):
+                    try: subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True); ok=True; break
+                    except OSError: continue
                 if not ok: obj["open_failed"]=True; obj["url"]=pv.BASE_URL
             self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/lan" and isinstance(payload,dict):
