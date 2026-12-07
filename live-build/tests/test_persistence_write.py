@@ -39,6 +39,16 @@ class Write(unittest.TestCase):
         after = self.parts(); self.assertEqual(after[:len(before)], before); self.assertEqual(len(after), len(before) + 1); self.assertEqual(after[-1]["start"], start)
         log = self.log.read_text(); self.assertIn("mkfs -F -q -L persistence -d", log); self.assertIn(str(self.img) + ".new", log)
         self.assertIn("partx -a --nr 3 " + str(self.img), log)   # only the new partition (number 3) is registered; the in-use disk is not re-read as a whole
+    def test_partx_nonzero_exit_does_not_abort_and_new_partition_is_still_formatted(self):
+        # Helper finding on a live-mounted stick: partx -a returns non-zero (existing partitions 1-2 cannot be re-added) yet adds the new one.
+        self.mkimg("label: dos\n64,3648448,0,*\n3648512,6656,ef\n"); before = self.parts()
+        stub(self.bin, "partx", 'echo partx "$@" >> %s; echo "partx: error adding partitions 1-2" >&2; exit 1' % self.log)
+        start = 3655680; (Path(str(self.img) + ".new")).write_text("")
+        env = dict(self.env, FAKE_FS="iso9660", FAKE_DISK=str(self.img), FAKE_START=str(start))
+        r = subprocess.run(["sh", str(self.script), "--confirm-disk", str(self.img)], env=env, text=True, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        log = self.log.read_text(); self.assertEqual(log.count("partx -a"), 2)                 # --nr form failed, fallback tried, neither aborted
+        self.assertIn("mkfs -F -q -L persistence -d", log); self.assertEqual(len(self.parts()), len(before) + 1)
     def test_wrong_confirmation_changes_nothing(self):
         self.mkimg("label: dos\n64,3648448,0,*\n"); before = self.parts(); h = open(self.img, "rb").read(4096)
         r = self.run_script("iso9660", "/dev/sdx"); self.assertNotEqual(r.returncode, 0); self.assertIn("Cancelled", r.stdout)
