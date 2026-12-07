@@ -1,6 +1,6 @@
 # Vérification — CloudDesk Live v7.7-dev (6 décembre 2026)
 
-- `./verify-source.sh` : 394 tests unitaires, syntaxe Python et shell; exécuté aussi par la CI avant chaque build.
+- `./verify-source.sh` : 396 tests unitaires, syntaxe Python et shell; exécuté aussi par la CI avant chaque build.
 - Builds : ISO `lean` construites en CI (runs 47675524423, 47681110293 : releases `v7.6-lean-run9`, `v7.7-dev-run10`); contrôles CI : SHA-256, catalogue El Torito, menus fr_CA/ar_SA avec `persistence`, lien symbolique de `clouddesk-link.service`, bits d'exécution.
 - Non vérifié : démarrage dans QEMU/VM ou sur matériel, Wi-Fi, UEFI/Secure Boot, persistance USB réelle, installation de python3-cryptography confirmée seulement par le journal CI du build suivant.
 
