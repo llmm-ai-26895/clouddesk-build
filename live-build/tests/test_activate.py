@@ -57,4 +57,20 @@ class T(unittest.TestCase):
         import clouddesk_admin_tools as T_; self.assertFalse([n for n in T_.TOOLS if "activ" in n])            # not a team tool
         self.assertIn("$HOME/.config/clouddesk}/relay.conf", (R / "bin/clouddesk-link").read_text())
         self.assertIn('LINK_STATE/"relay.conf"', a); h = (R / "lib/clouddesk/index.html").read_text(); self.assertIn('id="sm-activate"', h); self.assertIn("sm-save-b", h)
+class Source(unittest.TestCase):
+    def test_effective_host_and_source_in_link_state_in_launcher_order(self):
+        import clouddesk_agent as ag
+        d = Path(tempfile.mkdtemp()); usb = d / "usb"; usb.mkdir(); etc = d / "etc.conf"; st = d / "st"; st.mkdir()
+        old = (ag.LINK_STATE, dict(os.environ))
+        ag.LINK_STATE = st; os.environ["CLOUDDESK_MEDIUM_DIR"] = str(usb); os.environ["CLOUDDESK_RELAY_CONF"] = str(etc)
+        try:
+            self.assertIsNone(ag.relay_source()); self.assertFalse(ag.relay_configured())
+            (st / "relay.conf").write_text("https://local.example.org/path?x=1\n"); self.assertEqual(ag.relay_source(), ("local.example.org", "local"))
+            etc.write_text("# c\nhttps://image.example.org\n"); self.assertEqual(ag.relay_source(), ("image.example.org", "image"))
+            (usb / "clouddesk-relay.conf").write_text("https://usb.example.org\n"); self.assertEqual(ag.relay_source(), ("usb.example.org", "usb"))
+            s = ag.read_link_state(); self.assertEqual((s["relay_host"], s["relay_source"]), ("usb.example.org", "usb"))
+            self.assertNotIn("path", json.dumps({k: s[k] for k in ("relay_host", "relay_source")}))                         # host only
+        finally:
+            ag.LINK_STATE = old[0]; os.environ.clear(); os.environ.update(old[1])
+        h = (R / "lib/clouddesk/index.html").read_text(); self.assertIn('id="sm-relayinfo"', h)
 if __name__ == "__main__": unittest.main()

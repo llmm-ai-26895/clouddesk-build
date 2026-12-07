@@ -34,15 +34,24 @@ def is_local_request(remote_addr, host_header, origin=None, require_origin=False
     return True
 
 LINK_STATE=Path(os.environ.get("CLOUDDESK_STATE",Path.home()/".config"/"clouddesk"))
-def relay_configured():
-    """Same lookup as clouddesk-link: clouddesk-relay.conf on the USB root, then /etc/clouddesk/relay.conf. True when a URL is set."""
+def relay_source():
+    """(host, source) of the relay address the link will use, same order as clouddesk-link: "usb" (stick root), "image" (/etc/clouddesk), "local" (this computer's state, written by Activer). Host only: never a path, secret or full URL."""
     med=os.environ.get("CLOUDDESK_MEDIUM_DIR","/run/live/medium")
-    for f in (Path(med)/"clouddesk-relay.conf",Path(os.environ.get("CLOUDDESK_RELAY_CONF","/etc/clouddesk/relay.conf")),LINK_STATE/"relay.conf"):
+    for f,src in ((Path(med)/"clouddesk-relay.conf","usb"),(Path(os.environ.get("CLOUDDESK_RELAY_CONF","/etc/clouddesk/relay.conf")),"image"),(LINK_STATE/"relay.conf","local")):
         try:
             for ln in f.read_text().splitlines():
-                if ln.strip() and not ln.lstrip().startswith("#"): return True
+                ln=ln.strip()
+                if ln and not ln.startswith("#"):
+                    from urllib.parse import urlsplit
+                    try: h=urlsplit(ln).hostname or ""
+                    except ValueError: h=""
+                    return (h[:80] or "?"),src
         except OSError: pass
-    return False
+    return None
+
+def relay_configured():
+    """Same lookup as clouddesk-link: stick root, /etc/clouddesk/relay.conf, then the local state. True when a URL is set."""
+    return relay_source() is not None
 
 def take_end_request():
     """The logout wrapper leaves the wanted kind in a file; the docked panel page picks it up (once) and opens the end window itself,
@@ -57,8 +66,9 @@ def take_end_request():
 def read_link_state():
     """Status for the on-screen page. Never contains the machine secret."""
     try: d=json.loads((LINK_STATE/"link-state.json").read_text())
-    except (OSError,ValueError): return {"relay":"not started" if relay_configured() else "off","pair_code":None,"actions":[],"linked":False}
-    o={k:d.get(k) for k in ("relay","linked","pair_code","since","actions","t","error","queued","running")}; o["paused"]=(LINK_STATE/"link-pause").exists(); return o
+    except (OSError,ValueError):
+        rs=relay_source(); return {"relay":"not started" if rs else "off","pair_code":None,"actions":[],"linked":False,"paused":(LINK_STATE/"link-pause").exists(),"relay_host":rs[0] if rs else None,"relay_source":rs[1] if rs else None}
+    o={k:d.get(k) for k in ("relay","linked","pair_code","since","actions","t","error","queued","running")}; o["paused"]=(LINK_STATE/"link-pause").exists(); rs=relay_source(); o["relay_host"],o["relay_source"]=(rs if rs else (None,None)); return o
 
 def request_link_stop():
     try:
