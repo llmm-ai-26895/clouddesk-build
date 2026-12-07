@@ -1,11 +1,10 @@
 #!/bin/sh
 # Docked status panel: the simple view in a narrow always-on-top window on the right quarter of the screen.
-# Other windows keep clear of it (xfwm4 workspace margin), it has no title bar/close button, and it comes back if it is closed.
+# Other windows keep clear of it (xfwm4 workspace margin), it has no title bar/close button, it cannot be moved or resized (position re-applied every 2 s), and it comes back within 2 s if it is closed by any means.
 # Everything is best effort: without wmctrl/xprop/xfconf-query the panel still opens as a normal window.
 URL="http://127.0.0.1:8765/?dock=1"
 PROFILE="$HOME/.cache/clouddesk-panel"; mkdir -p "$PROFILE/chrome"
-DISMISSED="$PROFILE/dismissed"
-rm -f "$DISMISSED"   # a new login brings the panel back
+rm -f "$PROFILE/dismissed"   # no close button any more: clear any flag left by an older image
 /usr/local/bin/clouddesk-agent --ensure-server || exit 1
 FX=$(command -v firefox-esr || command -v firefox) || exit 1
 cat > "$PROFILE/user.js" <<'JS'
@@ -61,22 +60,36 @@ place() {
             if [ -n "$AW" ] && [ "$AW" -gt "$PW" ] 2>/dev/null && [ "$AW" -lt "$W" ] 2>/dev/null; then
                 xfconf-query -c xfwm4 -p /general/margin_right -n -t int -s "$AW" 2>/dev/null || true
                 wmctrl -i -r "$ID" -e "0,$((W - AW)),$PY,$AW,$PH" 2>/dev/null || true
+                PW=$AW
             fi
             return 0
         fi
         n=$((n + 1)); sleep 1
     done
 }
+# Rigid window: while the browser runs, put it back where it belongs every 2 s if anything moved or resized it (cheap check, no flicker when nothing changed).
+keep() {
+    while kill -0 "$1" 2>/dev/null; do
+        ID=$(wmctrl -l 2>/dev/null | awk '/CloudDesk/{print $1; exit}')
+        if [ -n "$ID" ]; then
+            I=$(xwininfo -id "$ID" 2>/dev/null)
+            X=$(echo "$I" | awk '/Absolute upper-left X:/{print $4; exit}'); Y=$(echo "$I" | awk '/Absolute upper-left Y:/{print $4; exit}')
+            WD=$(echo "$I" | awk '/Width:/{print $2; exit}'); HT=$(echo "$I" | awk '/Height:/{print $2; exit}')
+            if [ -n "$WD" ] && [ "$X,$Y,$WD,$HT" != "$((W - PW)),$PY,$PW,$PH" ]; then
+                wmctrl -i -r "$ID" -b remove,maximized_vert,maximized_horz,fullscreen 2>/dev/null || true
+                wmctrl -i -r "$ID" -e "0,$((W - PW)),$PY,$PW,$PH" 2>/dev/null || true
+            fi
+        fi
+        sleep 2
+    done
+}
 while :; do
-    [ -e "$DISMISSED" ] && exit 0
     /usr/local/bin/clouddesk-agent --ensure-server >/dev/null 2>&1 || true
     geom
     "$FX" --no-remote --profile "$PROFILE" --width "$PW" --height "$PH" --new-window "$URL" >/dev/null 2>&1 &
     PID=$!
-    # when the person closes the panel (flag written by "Fermer le panneau"), end this window too: it has no close button
-    ( while kill -0 "$PID" 2>/dev/null; do [ -e "$DISMISSED" ] && { kill "$PID" 2>/dev/null; break; }; sleep 1; done ) &
     place
+    keep "$PID"
     wait "$PID"
-    [ -e "$DISMISSED" ] && exit 0   # the person pressed "close the panel": stay closed until the next login
     sleep 2
 done

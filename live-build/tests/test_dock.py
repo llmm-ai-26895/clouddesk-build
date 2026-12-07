@@ -36,26 +36,45 @@ class Dock(unittest.TestCase):
         stub("xprop", "exit 0"); stub("xfconf-query", 'echo xfconf "$@" >> %s' % log); stub("firefox-esr", 'echo fx >> %s' % log)
         stub("xwininfo", 'echo "  Width: 495"')                                   # the browser kept its minimum width
         t = S.read_text().replace("/usr/local/bin/clouddesk-agent --ensure-server || exit 1", "true").replace("/usr/local/bin/clouddesk-agent --ensure-server >/dev/null 2>&1 || true", "true")
-        t = t.replace("    wait \"$PID\"\n", "    wait \"$PID\"\n    touch \"$DISMISSED\"\n")
+        t = t.replace("while :; do", "for _i in 1; do")
         sc = d / "dock.sh"; sc.write_text(t); env = dict(os.environ, PATH=str(d) + ":" + os.environ["PATH"], HOME=str(d))
         self.assertEqual(subprocess.run(["sh", str(sc)], env=env, timeout=20).returncode, 0)
         l = log.read_text()
         self.assertIn("margin_right -n -t int -s 495", l)                           # real width, not the asked 340
         self.assertIn("-e 0,529,0,495,768", l)                                      # flush right: 1024-495
         self.assertIn("min-width: 0", (S.parent.parent.parent.parent / "usr/local/bin/clouddesk-dock").read_text())
-    def test_close_button_keeps_panel_closed_until_next_login(self):
+    def test_no_close_button_and_always_relaunched(self):
         d = Path(tempfile.mkdtemp()); log = d / "log"
         def stub(n, b): p = d / n; p.write_text("#!/bin/sh\n" + b + "\n"); p.chmod(0o755)
         stub("xrandr", 'echo "   1366x768     60.00*+"'); stub("sleep", "exit 0"); stub("wmctrl", "exit 0"); stub("xprop", "exit 0"); stub("xfconf-query", "exit 0")
-        stub("firefox-esr", 'echo fx >> %s; touch "$HOME/.cache/clouddesk-panel/dismissed"' % log)   # the person pressed close
-        t = S.read_text().replace("/usr/local/bin/clouddesk-agent --ensure-server || exit 1", "true").replace("/usr/local/bin/clouddesk-agent --ensure-server >/dev/null 2>&1 || true", "true")
+        stub("firefox-esr", 'echo fx >> %s' % log)   # the browser exits at once: killed, Alt+F4, Ctrl+W
+        t = S.read_text().replace("/usr/local/bin/clouddesk-agent --ensure-server || exit 1", "true").replace("/usr/local/bin/clouddesk-agent --ensure-server >/dev/null 2>&1 || true", "true").replace("while :; do", "for _i in 1 2 3; do")
+        sc = d / "dock.sh"; sc.write_text(t); env = dict(os.environ, PATH=str(d) + ":" + os.environ["PATH"], HOME=str(d))
+        # a flag left by an older image must not keep the panel closed
+        (d / ".cache/clouddesk-panel").mkdir(parents=True); (d / ".cache/clouddesk-panel/dismissed").touch()
+        self.assertEqual(subprocess.run(["sh", str(sc)], env=env, timeout=20).returncode, 0)
+        self.assertEqual(log.read_text().count("fx"), 3)
+        self.assertFalse((d / ".cache/clouddesk-panel/dismissed").exists())
+        h = (R / "usr/local/lib/clouddesk/index.html").read_text(); self.assertNotIn("sm-close", h); self.assertIn('id="sm-stop"', h)
+        a = (R / "usr/local/lib/clouddesk/clouddesk_agent.py").read_text(); self.assertNotIn("dismissed", a)
+    def test_moved_or_resized_window_is_put_back(self):
+        d = Path(tempfile.mkdtemp()); log = d / "log"; cnt = d / "cnt"
+        def stub(n, b): p = d / n; p.write_text("#!/bin/sh\n" + b + "\n"); p.chmod(0o755)
+        stub("xrandr", 'echo "   1366x768     60.00*+"'); stub("sleep", "exit 0")
+        stub("wmctrl", 'case "$1" in -l) echo "0x01 0 host CloudDesk Live";; *) echo wmctrl "$@" >> %s;; esac' % log)
+        stub("xprop", "exit 0"); stub("xfconf-query", "exit 0")
+        # the window sits at the wrong place and size (as if dragged); the browser stays alive for 3 checks
+        stub("xwininfo", 'echo "  Absolute upper-left X:  100"; echo "  Absolute upper-left Y:  50"; echo "  Width: 341"; echo "  Height: 400"')
+        stub("firefox-esr", "exit 0")
+        t = S.read_text().replace("/usr/local/bin/clouddesk-agent --ensure-server || exit 1", "true").replace("/usr/local/bin/clouddesk-agent --ensure-server >/dev/null 2>&1 || true", "true").replace("while :; do", "for _i in 1; do")
+        t = t.replace('while kill -0 "$1" 2>/dev/null; do', 'for _k in 1 2; do')
         sc = d / "dock.sh"; sc.write_text(t); env = dict(os.environ, PATH=str(d) + ":" + os.environ["PATH"], HOME=str(d))
         self.assertEqual(subprocess.run(["sh", str(sc)], env=env, timeout=20).returncode, 0)
-        self.assertEqual(log.read_text().count("fx"), 1)                                        # not relaunched
-        # next login: the flag is cleared and the panel comes back
-        self.assertTrue((d / ".cache/clouddesk-panel/dismissed").exists()); subprocess.run(["sh", str(sc)], env=env, timeout=20)
-        self.assertEqual(log.read_text().count("fx"), 2)
-        self.assertIn('kill "$PID"', S.read_text()); self.assertIn("-e \"$DISMISSED\" ] && { kill", S.read_text())
-        a = (R / "usr/local/lib/clouddesk/clouddesk_agent.py").read_text(); self.assertIn("clouddesk-panel", a.split('action=="stop_local_server"')[1][:300])
-        h = (R / "usr/local/lib/clouddesk/index.html").read_text(); self.assertIn('id="sm-close"', h); self.assertIn("dockonly", h)
+        self.assertIn("remove,maximized_vert,maximized_horz,fullscreen", log.read_text())
+        self.assertGreaterEqual(log.read_text().count("-e 0,1025,0,341,768"), 8)       # 6 initial + 2 corrections
+        # nothing moved: no correction
+        stub("xwininfo", 'echo "  Absolute upper-left X:  1025"; echo "  Absolute upper-left Y:  0"; echo "  Width: 341"; echo "  Height: 768"'); log.write_text("")
+        self.assertEqual(subprocess.run(["sh", str(sc)], env=env, timeout=20).returncode, 0)
+        # the initial placement still reports Width 341 (== PW) so no enlargement branch; only the 6 initial placements
+        self.assertEqual(log.read_text().count("-e 0,1025,0,341,768"), 6)
 if __name__ == "__main__": unittest.main()
