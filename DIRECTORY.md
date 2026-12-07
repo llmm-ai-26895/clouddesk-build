@@ -22,3 +22,9 @@ The public image holds no relay address. "Activer" reads a signed file and check
     python3 live-build/tools/directory_sign.py cert --root root.key --signer-pub <pub> --kid k1 --days 30 --out cert.json
     python3 live-build/tools/directory_sign.py sign --signer signer.key --cert cert.json --root-pub <rootpub> --relay-url https://... --seq N --hours 24 --out directory.json
 Key files must be 0600, are never overwritten, and are never printed. `sign` verifies its own output with the client code before writing it.
+
+## Daily re-sign job (`.github/workflows/directory-resign.yml`)
+- Runs daily (and by hand) and publishes `directory.json` valid 47 h, so one missed day still leaves a valid file. `seq` is the UTC epoch at signing, never a stored counter.
+- Secrets: `DIRECTORY_SIGNER_KEY` (the short-lived signing key, 30-day cert) and `DIRECTORY_CERT` (public). The ROOT key is never in CI. No pull_request/push trigger, so nothing from outside can run a job that holds a secret. It pushes with the job's own token limited to this repo (contents: write), no separate PAT.
+- Blast radius if the signing key leaks: an attacker can sign a directory pointing to THEIR URL until the cert expires (max 30 days) or the owner publishes a higher seq. Machines would then contact that URL, but it cannot pass the relay hello check (it lacks the pinned relay key), so nothing is sent and no command is accepted. Response: stop the job, delete the secret, re-certify a new signing key offline, publish.
+- Before it can run: the root ceremony (root public key in `live-build/directory-root`, relay URL in `live-build/directory-relay-url`), the two secrets, and a token allowed to add workflow files. Nothing is scheduled yet.

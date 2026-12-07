@@ -2,7 +2,7 @@
 """Offline helper for the signed relay directory (see DIRECTORY.md). Never prints or logs a private key; key files are created 0600, never overwritten.
   gen-key   --out FILE                      new Ed25519 key (raw 32-byte seed, base64) -> FILE; prints the PUBLIC key
   cert      --root FILE --signer-pub B64 --kid ID --days N --out FILE     root certifies a short-lived signing key (N <= 90)
-  sign      --signer FILE --cert FILE --root-pub B64 --relay-url URL --seq N --hours H --out FILE    signed directory.json (H <= 48), self-verified before it is written
+  sign      --signer FILE --cert FILE --root-pub B64 --relay-url URL --seq N|auto --hours H --out FILE    signed directory.json (H <= 48), self-verified before it is written
 """
 import argparse, base64, json, os, sys, time
 from pathlib import Path
@@ -25,7 +25,7 @@ def main(argv=None, now=None):
     ap = argparse.ArgumentParser(); sp = ap.add_subparsers(dest="cmd", required=True)
     g = sp.add_parser("gen-key"); g.add_argument("--out", required=True)
     c = sp.add_parser("cert"); c.add_argument("--root", required=True); c.add_argument("--signer-pub", required=True); c.add_argument("--kid", required=True); c.add_argument("--days", type=int, required=True); c.add_argument("--out", required=True)
-    s = sp.add_parser("sign"); [s.add_argument("--" + n, required=True) for n in ("signer", "cert", "root-pub", "relay-url", "out")]; s.add_argument("--seq", type=int, required=True); s.add_argument("--hours", type=float, required=True); s.add_argument("--min-client-version", type=int, default=0)
+    s = sp.add_parser("sign"); [s.add_argument("--" + n, required=True) for n in ("signer", "cert", "root-pub", "relay-url", "out")]; s.add_argument("--seq", required=True, help="integer, or \"auto\" = UTC epoch seconds at signing (never a stored counter)"); s.add_argument("--hours", type=float, required=True); s.add_argument("--min-client-version", type=int, default=0)
     a = ap.parse_args(argv); now = time.time() if now is None else now
     if a.cmd == "gen-key":
         k = Ed25519PrivateKey.generate(); raw = k.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
@@ -37,7 +37,8 @@ def main(argv=None, now=None):
         write_new(a.out, json.dumps({"cert": cert, "cert_sig": b64(load_key(a.root).sign(b"cd-dir-cert|" + D.canonical(cert)))}) + "\n", 0o644); return 0
     if not 0 < a.hours <= 48: raise SystemExit("a directory lasts at most 48 hours")
     if not D.valid_relay_url(a.relay_url): raise SystemExit("relay url refused by the client rules")
-    cc = json.loads(Path(a.cert).read_text()); payload = json.dumps({"v": 1, "relay_url": a.relay_url, "seq": a.seq, "issued_at": int(now), "expires_at": int(now + a.hours * 3600), "min_client_version": a.min_client_version}, sort_keys=True)
+    cc = json.loads(Path(a.cert).read_text()); seq = int(now) if a.seq == "auto" else int(a.seq)
+    payload = json.dumps({"v": 1, "relay_url": a.relay_url, "seq": seq, "issued_at": int(now), "expires_at": int(now + a.hours * 3600), "min_client_version": a.min_client_version}, sort_keys=True)
     env = json.dumps({"cert": cc["cert"], "cert_sig": cc["cert_sig"], "payload": payload, "sig": b64(load_key(a.signer).sign(b"cd-dir|" + payload.encode()))}).encode()
     D.verify(env, a.root_pub, now, 0, 0)                  # never write a file the client would refuse
     tmp = a.out + ".tmp"; Path(tmp).write_bytes(env); os.replace(tmp, a.out); return 0

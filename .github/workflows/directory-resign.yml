@@ -1,0 +1,47 @@
+name: Re-sign relay directory
+
+# Daily. Holds ONLY the short-lived SIGNING key (secret DIRECTORY_SIGNER_KEY) and its root-signed certificate (DIRECTORY_CERT, public). The ROOT key is never here.
+# No pull_request / push trigger: nothing from outside can run this job. Output: directory.json (valid 47 h, seq = UTC epoch at signing).
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: directory-resign
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install crypto library
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-cryptography
+      - name: Sign directory
+        env:
+          SIGNER_KEY: ${{ secrets.DIRECTORY_SIGNER_KEY }}
+          DIRECTORY_CERT: ${{ secrets.DIRECTORY_CERT }}
+        run: |
+          set -eu
+          umask 077
+          test -s live-build/directory-root && test -s live-build/directory-relay-url
+          printf '%s\n' "$SIGNER_KEY" > "$RUNNER_TEMP/signer.key"
+          printf '%s' "$DIRECTORY_CERT" > "$RUNNER_TEMP/cert.json"
+          python3 live-build/tools/directory_sign.py sign --signer "$RUNNER_TEMP/signer.key" --cert "$RUNNER_TEMP/cert.json" \
+            --root-pub "$(head -n1 live-build/directory-root)" --relay-url "$(head -n1 live-build/directory-relay-url)" \
+            --seq auto --hours 47 --out directory.json
+          shred -u "$RUNNER_TEMP/signer.key" "$RUNNER_TEMP/cert.json"
+      - name: Publish directory.json
+        run: |
+          set -eu
+          git config user.name "llmm-ai-26895"
+          git config user.email "llmm-agent@omdaa.com"
+          git add directory.json
+          git commit -m "directory: re-sign" 
+          git push origin HEAD:main
