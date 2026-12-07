@@ -274,6 +274,8 @@ class Handler(BaseHTTPRequestHandler):
         if path=="/api/end-pending": self._send(200,json.dumps({"kind":take_end_request()}).encode()); return
         if path=="/api/link": self._send(200,json.dumps(read_link_state()).encode()); return
         if path=="/api/status": self._send(200,json.dumps(make_status(),ensure_ascii=False).encode()); return
+        if path=="/api/selftest":
+            import clouddesk_selftest as stt; self._send(200,json.dumps(stt.run(read_link_state()),ensure_ascii=False).encode()); return
         if path=="/api/lan":
             import clouddesk_lan as ln; self._send(200,json.dumps(ln._snapshot(),ensure_ascii=False).encode()); return
         if path=="/api/net":
