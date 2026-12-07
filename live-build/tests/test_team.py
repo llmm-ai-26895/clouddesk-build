@@ -76,4 +76,10 @@ class Res(unittest.TestCase):
             for e in (".docx", ".csv", ".md", ".mkv", ".odt"): self.assertEqual(a.file_commands(Path("/tmp/a" + e)), [["/usr/bin/xdg-open", "/tmp/a" + e]])
             for e in a.BROWSER_OK: self.assertIn(e, a.OPEN_OK)
         with mock.patch.object(a.os, "access", return_value=False): self.assertEqual(a.file_commands(Path("/tmp/a.pdf")), [])
+    def test_save_button_messages_are_shown_next_to_the_button(self):
+        h = (R / "usr/local/lib/clouddesk/index.html").read_text()
+        i = h.index('g("sm-save-b").onclick='); j = h.index("const resl=async", i); handler = h[i:j]
+        self.assertIn('id="sm-savemsg"', h); self.assertLess(h.index('id="sm-save-b"'), h.index('id="sm-savemsg"')); self.assertLess(h.index('id="sm-savemsg"'), h.index('id="sm-more"'))
+        self.assertNotIn('g("sm-msg")', handler); self.assertIn("Vérification de la clé", handler); self.assertIn("needs_partition", handler); self.assertIn("B.disabled=false", handler)
+        self.assertIn('g("sm-savemsg").textContent=(p.state==="done"', h)
 if __name__ == "__main__": unittest.main()
