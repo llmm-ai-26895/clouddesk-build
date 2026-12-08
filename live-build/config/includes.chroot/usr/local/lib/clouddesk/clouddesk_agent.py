@@ -388,7 +388,8 @@ class Handler(BaseHTTPRequestHandler):
             code,obj=local_wifi(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/chat" and isinstance(payload,dict) and set(payload)=={"text"} and isinstance(payload["text"],str) and payload["text"].strip():
             chat_outbox_add(payload["text"].strip()); self._send(200,b'{"ok":true}'); return
-        if not isinstance(payload,dict) or set(payload)!={"action"}: self._send(400,b'{"error":"one action is required"}'); return
+        act_ok=isinstance(payload,dict) and (set(payload)=={"action"} or (set(payload)=={"action","code"} and payload.get("action")=="activate_team" and isinstance(payload.get("code"),str) and len(payload["code"])<=16))   # only the activation carries one extra field: its one-time code
+        if not act_ok: self._send(400,b'{"error":"one action is required"}'); return
         if urlparse(self.path).path!="/api/action": self._send(404,b'{"error":"not found"}'); return
         action=payload.get("action")
         if action=="open_persistence":
