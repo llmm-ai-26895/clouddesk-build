@@ -16,11 +16,13 @@ from pathlib import Path
 import clouddesk_admin_core as core
 import clouddesk_autonomy as autonomy
 
-MAX_TEXT = 200_000
+MAX_TEXT = 200_000          # largest file fs_write accepts
+MAX_READ = 24_000           # the relay keeps 64 KB of a result AFTER JSON escaping, and a cut result is unreadable: keep every result well under it
+MAX_STREAM = 12_000         # shell stdout and stderr tail, each
 MAX_CHUNK = 40_000          # raw bytes per fs_read_b64 call (the relay keeps 64 KB of result)
 MAX_SHELL_SECONDS = 600
 SHOTS = Path("/tmp/clouddesk-shots")
-VDISPLAY = ":99"; VSIZE = "1366x768x24"
+VDISPLAY = os.environ.get("CLOUDDESK_VDISPLAY", ":99"); _VPROCS: list = []; VSIZE = "1366x768x24"
 REAL_SECONDS = 600
 _last_act = {"t": 0.0, "pos": None}   # our last action on the real screen and where we left the cursor
 PKG_CMD = re.compile(r"(?<![\w-])(apt-get|apt|dpkg|pip3?|aptitude)(?![\w-])")
@@ -47,18 +49,27 @@ def _gui_env(display: str = "agent") -> dict:
     else: e["DISPLAY"] = VDISPLAY; e.pop("XAUTHORITY", None)
     return e
 
+def _vsock() -> Path: return Path("/tmp/.X11-unix/X" + VDISPLAY[1:])
+
 def _vscreen_up() -> str | None:
-    """Make sure the team's virtual screen runs. None when ready, else an error string."""
-    if Path("/tmp/.X11-unix/X99").exists(): return None
+    """Make sure the team's virtual screen runs: Xvfb plus a window manager. A bare Xvfb ignores pointer moves until some client window exists (found by running the tools on a real X server),
+    and without a window manager there is no window list or focus; xfwm4 (already in the desktop) fixes both. None when ready, else an error string."""
+    if _vsock().exists(): return None
     exe = shutil.which("Xvfb")
     if not exe: return "Error: Xvfb is not installed on this image"
     import subprocess
-    try: subprocess.Popen([exe, VDISPLAY, "-screen", "0", VSIZE, "-nolisten", "tcp"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+    try: _VPROCS.append(subprocess.Popen([exe, VDISPLAY, "-screen", "0", VSIZE, "-nolisten", "tcp"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True))
     except OSError as exc: return f"Error: {exc.strerror or exc}"
     for _ in range(40):
-        if Path("/tmp/.X11-unix/X99").exists(): return None
+        if _vsock().exists(): break
         time.sleep(0.25)
-    return "Error: the virtual screen did not start"
+    else: return "Error: the virtual screen did not start"
+    wm = shutil.which("xfwm4")
+    if wm:
+        try: _VPROCS.append(subprocess.Popen([wm, "--display=" + VDISPLAY, "--compositor=off"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=_gui_env("agent"), start_new_session=True, close_fds=True))
+        except OSError: pass
+        time.sleep(1.5)
+    return None
 
 def _prepare(display: str, acting: bool) -> str | None:
     """Pick the screen. The real one needs an active real_screen grant and yields when the person touched mouse or keyboard since our last action."""
@@ -119,7 +130,10 @@ def _safe_path(path: str, write: bool = False) -> tuple[Path | None, str]:
     return rp, ""
 
 def _res(r: dict) -> str:
-    return json.dumps({k: r.get(k) for k in ("exit", "stdout", "stderr", "error") if r.get(k) is not None}, ensure_ascii=False)
+    o = {k: r.get(k) for k in ("exit", "stdout", "stderr", "error") if r.get(k) is not None}
+    for k in ("stdout", "stderr"):
+        if isinstance(o.get(k), str) and len(o[k]) > MAX_STREAM: o[k] = "[cut: showing the last %d characters]\n" % MAX_STREAM + o[k][-MAX_STREAM:]
+    return json.dumps(o, ensure_ascii=False)
 
 def shell_run(command: str, timeout: int = 60, cwd: str = "", display: str = "agent") -> str:
     """Run one bash command as the normal user (GUI env set). Stop or timeout kills it. Output tail 32 KB."""
@@ -151,10 +165,10 @@ def fs_list(path: str) -> str:
         return json.dumps(out, ensure_ascii=False)
     except OSError as exc: return f"Error: {exc.strerror or exc}"
 
-def fs_read(path: str, max_bytes: int = MAX_TEXT) -> str:
+def fs_read(path: str, max_bytes: int = MAX_READ) -> str:
     rp, err = _safe_path(path)
     if err: return err
-    if not isinstance(max_bytes, int) or isinstance(max_bytes, bool) or not 1 <= max_bytes <= MAX_TEXT: return "Error: max_bytes 1-200000"
+    if not isinstance(max_bytes, int) or isinstance(max_bytes, bool) or not 1 <= max_bytes <= MAX_READ: return "Error: max_bytes 1-24000 (use fs_read_b64 in chunks for more)"
     g = _gate("fs_read", rp)
     if g: return g
     try:
@@ -223,7 +237,7 @@ def screen_capture(quality: int = 30, scale: int = 50, display: str = "agent") -
     if r.get("exit") != 0 or not thumb.exists(): return _res(r) if r else "Error: capture failed"
     n = thumb.stat().st_size
     out = {"path": str(thumb), "bytes": n}
-    if n <= 45_000: out["b64"] = base64.b64encode(thumb.read_bytes()).decode()
+    if n <= 40_000: out["b64"] = base64.b64encode(thumb.read_bytes()).decode()
     return json.dumps(out)
 
 def mouse_move(x: int, y: int, display: str = "agent") -> str:

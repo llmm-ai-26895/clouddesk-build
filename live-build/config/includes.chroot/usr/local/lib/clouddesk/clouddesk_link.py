@@ -179,6 +179,8 @@ class Link:
         fn = tools.TOOLS[name]
         try: out = fn(**args)
         except TypeError as exc: return f"Error: bad arguments ({exc})"
+        except Exception as exc:   # a tool that raises (a file error, a bad path) must answer with an error: an uncaught OSError here would be taken for a network failure and the result would never be sent
+            audit("tool_error", tool=name, error=type(exc).__name__); return f"Error: tool failed ({type(exc).__name__})"
         if name in autonomy.AUTO_TOOLS and autonomy.is_on():
             try: j = json.loads(out)
             except (ValueError, TypeError): j = None

@@ -52,7 +52,7 @@ class T(unittest.TestCase):
     def test_path_and_size_validation(self):
         for p in ("", "relative/x", "a\x00b", 5): self.assertIn("Error", ct.fs_read(p))
         self.assertIn("Error", ct.fs_write(str(self.d / "big"), "x" * 200_001)); self.assertFalse((self.d / "big").exists())
-        self.assertIn("Error", ct.fs_read(str(self.d), 0)); self.assertIn("Error", ct.fs_read_b64(str(self.d / "x"), -1, 10)); self.assertIn("Error", ct.fs_read_b64(str(self.d / "x"), 0, 40001))
+        self.assertIn("Error", ct.fs_read(str(self.d), 0)); self.assertIn("Error", ct.fs_read(str(self.d), 24001)); self.assertIn("Error", ct.fs_read_b64(str(self.d / "x"), -1, 10)); self.assertIn("Error", ct.fs_read_b64(str(self.d / "x"), 0, 40001))
     def test_input_tools_build_exact_argv_without_a_shell(self):
         seen = []
         with mock.patch.object(core, "run", lambda argv, timeout=120, env=None, cwd=None, protect=False: seen.append((argv, env["DISPLAY"])) or {"exit": 0, "stdout": "ok"}):
@@ -150,4 +150,15 @@ class T(unittest.TestCase):
         with mock.patch.object(core, "run", lambda argv, timeout=120, env=None, cwd=None, protect=False: seen.append((timeout, protect)) or {"exit": 0, "stdout": ""}):
             ct.shell_run("sudo -n apt-get -y upgrade", timeout=5); ct.shell_run("echo apt-get-not-a-word-here is-not-it; ls /tmp/x-apt", timeout=5); ct.shell_run("pip install x", timeout=5)
         self.assertEqual(seen, [(1800, True), (5, False), (1800, True)])
+    def test_results_stay_far_below_the_relay_limit(self):
+        o = json.loads(ct.shell_run("head -c 100000 /dev/zero | tr '\\0' 'a'; head -c 100000 /dev/zero | tr '\\0' 'b' >&2")); self.assertLess(len(json.dumps(o)), 30_000); self.assertIn("cut", o["stdout"])
+        f = self.d / "big.txt"; f.write_text('"\n' * 50_000); r = ct.fs_read(str(f)); self.assertLessEqual(len(json.dumps(r)), 60_000)
+        b = self.d / "b.bin"; b.write_bytes(os.urandom(100_000)); self.assertLess(len(ct.fs_read_b64(str(b), 0, 40000)), 60_000)
+    def test_a_tool_that_raises_answers_with_an_error_instead_of_killing_the_result(self):
+        import clouddesk_link as L
+        def boom(**k): raise PermissionError("denied")
+        with mock.patch.dict(tools.TOOLS, {"fs_read": boom}):
+            out = L.Link.call_tool(None, "fs_read", {"path": "/x"})
+        self.assertEqual(out, "Error: tool failed (PermissionError)")
+        with mock.patch.dict(tools.TOOLS, {"fs_read": ct.fs_read}): self.assertTrue(L.Link.call_tool(None, "fs_read", {"nope": 1}).startswith("Error: bad arguments"))
 if __name__ == "__main__": unittest.main()

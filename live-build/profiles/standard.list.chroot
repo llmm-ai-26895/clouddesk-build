@@ -6,6 +6,8 @@ keyboard-configuration
 locales
 task-french-desktop
 firefox-esr
+# H.264+AAC decoders: Firefox loads libavcodec at run time; without it live streams and most video say "Impossible de lire cette vidéo" (slim installs no Recommends)
+libavcodec61
 network-manager
 network-manager-applet
 python3
