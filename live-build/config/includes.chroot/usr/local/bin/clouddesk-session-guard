@@ -17,6 +17,16 @@ while :; do
     S=$(loginctl list-sessions --no-legend 2>/dev/null) || continue
     echo "$S" | grep -q . || continue
     scan
+    if [ "$HAS_GREETER" = 1 ] && [ "$HAS_USER" = 1 ]; then
+        # a login screen came up over a live desktop session (lock, switch user, resume): hand the screen straight back to the desktop, no password
+        for id in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
+            [ "$(loginctl show-session "$id" -p Class --value 2>/dev/null)" = user ] || continue
+            [ "$(loginctl show-session "$id" -p State --value 2>/dev/null)" = closing ] && continue
+            loginctl unlock-session "$id" 2>/dev/null; loginctl activate "$id" 2>/dev/null
+            logger -t clouddesk-session-guard "login screen over a desktop session: back to the desktop" 2>/dev/null
+        done
+        sleep 4; continue
+    fi
     [ "$HAS_GREETER" = 1 ] && [ "$HAS_USER" = 0 ] || continue
     sleep 1
     # recheck right before acting (closes the race: the person may have logged in again during the pause)

@@ -22,6 +22,14 @@ LABELS = {
     "read_audit_log": ("A lu le journal", "قرأ السجل"), "workspace_list": ("A listé l’espace de travail", "عرض مساحة العمل"),
     "workspace_read_file": ("A lu un fichier de l’espace de travail", "قرأ ملفا من مساحة العمل"), "workspace_write_file": ("A écrit un fichier dans l’espace de travail", "كتب ملفا في مساحة العمل"),
 }
+LABELS.update({
+    "real_screen": ("A demandé ou rendu l’écran réel", "طلب الشاشة الحقيقية أو أعادها"), "shell_run": ("A lancé une commande", "شغّل أمرا"), "fs_list": ("A listé un dossier", "عرض مجلدا"),
+    "fs_read": ("A lu un fichier", "قرأ ملفا"), "fs_read_b64": ("A lu un fichier", "قرأ ملفا"), "fs_write": ("A écrit un fichier", "كتب ملفا"),
+    "screen_size": ("A lu la taille de l’écran", "قرأ حجم الشاشة"), "screen_capture": ("A pris une capture d’écran", "التقط صورة للشاشة"),
+    "mouse_move": ("A bougé la souris", "حرّك الفأرة"), "mouse_click": ("A cliqué avec la souris", "نقر بالفأرة"), "key_press": ("A appuyé sur une touche", "ضغط على مفتاح"),
+    "type_text": ("A tapé du texte", "كتب نصا"), "window_list": ("A listé les fenêtres", "عرض النوافذ"), "window_focus": ("A changé de fenêtre", "بدّل النافذة"),
+    "app_launch": ("A lancé une application", "شغّل تطبيقا"), "open_url": ("A ouvert une page web", "فتح صفحة ويب"),
+})
 FAILED = ("a échoué", "فشل")
 PKG_TOOLS = ("apt_install", "pip_install")
 

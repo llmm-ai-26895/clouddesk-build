@@ -31,12 +31,12 @@ STOP = threading.Event()   # set by the link on SIGTERM or the Stop button; also
 def stop_requested() -> bool: return STOP.is_set() or (STATE / "link-stop").exists()
 _NO_KILL = ("apt-get", "dpkg", "apt", "pip")   # never killed mid-run: an interrupted dpkg can leave the system half-installed
 
-def run(argv: list[str], timeout: int = 120) -> dict:
+def run(argv: list[str], timeout: int = 120, env: dict | None = None, cwd: str | None = None, protect: bool = False) -> dict:
     """Run one command in its own process group. Stop ends it (SIGTERM, then SIGKILL after 3 s), except apt/dpkg/pip installs which finish cleanly."""
     base = [os.path.basename(a) for a in argv[:5]]
-    protected = any(n in _NO_KILL for n in base)
+    protected = protect or any(n in _NO_KILL for n in base)
     try:
-        pr = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, start_new_session=True)
+        pr = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, start_new_session=True, env=env, cwd=cwd)
     except OSError as exc:
         res = {"exit": None, "error": str(exc)}; audit("exec", argv=argv, exit=None, error=res["error"]); return res
     import signal as _sg

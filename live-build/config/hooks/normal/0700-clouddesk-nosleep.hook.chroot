@@ -1,0 +1,7 @@
+#!/bin/sh
+# Nothing on the live system can suspend or hibernate, so there is no resume and no lock or login screen after one. (logind and the power manager are already set to ignore the lid.)
+set -u
+for t in sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target; do
+    systemctl mask "$t" >/dev/null 2>&1 || ln -sf /dev/null "/etc/systemd/system/$t"
+done
+exit 0

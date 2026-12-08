@@ -50,6 +50,10 @@ bubblewrap
 openssh-client
 firmware-linux-free
 wmctrl
+xdotool
+scrot
+xvfb
+xprintidle
 x11-utils
 zram-tools
 

@@ -161,4 +161,6 @@ TOOLS = {f.__name__: f for f in (system_status, device_inventory, device_metrics
          rollback_last_package_change, pip_install, network_change, network_confirm_health, read_audit_log,
          workspace_list, workspace_read_file, workspace_write_file)}
 # Remote-reachable set (link and MCP). apt_upgrade stays local-only: a system upgrade is approved by a person pressing "Mettre à jour" on the computer, never by the remote caller.
+import clouddesk_control as _ct
+TOOLS.update(_ct.TOOLS)   # full-control tools: each needs the local Autonomie switch (see clouddesk_control.py)
 LOCAL_ONLY = frozenset({"apt_upgrade"})
