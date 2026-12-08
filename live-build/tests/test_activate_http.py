@@ -27,4 +27,27 @@ class T(unittest.TestCase):
         with mock.patch.object(nt, "health", lambda: {"verdict": "green"}), mock.patch("clouddesk_admin_core.audit"):
             st, o = self.post({"action": "activate_team"})
         self.assertEqual(st, 200); self.assertFalse(o["ok"]); self.assertIn("8", o["message"])
+    def _clock_err(self):
+        import clouddesk_directory as dr; return dr.DirectoryError("clock")
+    def test_clock_error_restarts_time_service_then_retries_once(self):
+        calls = []; fixes = []
+        def act(*a, **k):
+            calls.append(1)
+            if len(calls) == 1: raise self._clock_err()
+            return {"relay_host": "h", "seq": 1}
+        with mock.patch.object(ac, "activate", act), mock.patch.object(ag, "_fix_clock", lambda *a, **k: fixes.append(1) or True), mock.patch.object(ag.subprocess, "Popen"):
+            st, o = self.post({"action": "activate_team", "code": "12345678"})
+        self.assertEqual((st, o.get("ok"), len(calls), len(fixes)), (200, True, 2, 1))
+    def test_clock_still_wrong_after_fix_gives_clear_message_and_no_loop(self):
+        calls = []
+        def act(*a, **k): calls.append(1); raise self._clock_err()
+        with mock.patch.object(ac, "activate", act), mock.patch.object(ag, "_fix_clock", lambda *a, **k: False), mock.patch.object(ag.subprocess, "Popen") as pp:
+            st, o = self.post({"action": "activate_team", "code": "12345678"})
+        self.assertEqual((st, o["ok"], len(calls)), (200, False, 2)); self.assertIn("Wi-Fi", o["message"]); pp.assert_not_called()
+    def test_other_directory_errors_do_not_touch_the_clock(self):
+        import clouddesk_directory as dr
+        def act(*a, **k): raise dr.DirectoryError("fetch")
+        with mock.patch.object(ac, "activate", act), mock.patch.object(ag, "_fix_clock", side_effect=AssertionError("no")):
+            st, o = self.post({"action": "activate_team", "code": "12345678"})
+        self.assertEqual((st, o["ok"]), (200, False))
 if __name__ == "__main__": unittest.main()

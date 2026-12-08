@@ -287,6 +287,19 @@ def persist_apply(disk):
 
 class LocalServer(ThreadingHTTPServer):
     daemon_threads=True; allow_reuse_address=True
+CLOCK_STILL_WRONG="L'heure de l'ordinateur est toujours fausse. Le réseau bloque peut-être la mise à l'heure: essaie un autre Wi-Fi ou un partage de connexion du téléphone, puis réessaie. / ساعة الحاسوب ما زالت غير صحيحة. ربما الشبكة تمنع ضبط الوقت: جرب شبكة أخرى أو مشاركة اتصال الهاتف ثم أعد المحاولة."
+def _fix_clock(wait=15):
+    """Restart the time service, then wait up to `wait` s for it to report synchronised. Never raises."""
+    try:
+        subprocess.run(["sudo","-n","/usr/bin/systemctl","restart","systemd-timesyncd"],capture_output=True,timeout=20,stdin=subprocess.DEVNULL)
+        end=time.time()+wait
+        while time.time()<end:
+            r=subprocess.run(["/usr/bin/timedatectl","show","-p","NTPSynchronized","--value"],capture_output=True,text=True,timeout=5,stdin=subprocess.DEVNULL)
+            if r.stdout.strip()=="yes": return True
+            time.sleep(1)
+    except Exception: pass
+    return False
+
 class Handler(BaseHTTPRequestHandler):
     server_version="CloudDeskLocal/0.1"; sys_version=""
     def log_message(self,fmt,*args): return
@@ -420,7 +433,15 @@ class Handler(BaseHTTPRequestHandler):
                 import clouddesk_net as _nt; net_ok=lambda: _nt.health().get("verdict")!="red"
             except Exception: net_ok=lambda: True
             try:
-                r=_ac.activate(LINK_STATE,net_ok=net_ok,audit=_core.audit,code=str(payload.get("code") or ""))
+                try:
+                    r=_ac.activate(LINK_STATE,net_ok=net_ok,audit=_core.audit,code=str(payload.get("code") or ""))
+                except _dr.DirectoryError as e:
+                    if getattr(e,"code","")!="clock": raise
+                    _fix_clock()   # wrong clock: ask the time service once, then retry once; nothing was sent before the clock check passed
+                    try: r=_ac.activate(LINK_STATE,net_ok=net_ok,audit=_core.audit,code=str(payload.get("code") or ""))
+                    except _dr.DirectoryError as e2:
+                        if getattr(e2,"code","")!="clock": raise
+                        self._send(200,json.dumps({"ok":False,"message":CLOCK_STILL_WRONG}).encode()); return
             except (_ac.ActivateError,_dr.DirectoryError) as e:
                 self._send(200,json.dumps({"ok":False,"message":e.fr+" / "+e.ar}).encode()); return
             except Exception:
