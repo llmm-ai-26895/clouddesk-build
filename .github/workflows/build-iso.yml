@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v4
       - name: Verify source (unit tests, syntax)
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq python3-cryptography
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-cryptography python3-qrcode
           sh ./verify-source.sh
       - name: Apply private overlay from Actions secrets (enroll token, Wi-Fi profiles; never in the repo)
         env:
