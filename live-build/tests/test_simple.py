@@ -11,7 +11,7 @@ class T(unittest.TestCase):
     def test_persistence_gui_flags(self):
         t = (L / "bin/clouddesk-persistence").read_text()
         for s in ("--plan", "--confirm-disk", "PLAN-ONLY"): self.assertIn(s, t)
-        self.assertLess(t.index("PLAN-ONLY"), t.index("echo \"$START,,L\" | sfdisk --append"))
+        self.assertLess(t.index("PLAN-ONLY"), t.index("echo \"$START,${PSIZE}MiB,L\" | sfdisk --append"))
         self.assertIn('ANS=$CONFIRM_DISK', t)
     def test_persist_api_validates_disk(self):
         a = (L / "lib/clouddesk/clouddesk_agent.py").read_text()

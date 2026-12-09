@@ -1,0 +1,14 @@
+#!/bin/sh
+# Boot-time media setup (root): unblock Bluetooth, make the microphone usable (capture on, unmuted, sane gain) on every sound card.
+rfkill unblock bluetooth 2>/dev/null
+systemctl start bluetooth.service 2>/dev/null
+for c in $(awk -F'[ :]+' '/^ *[0-9]+ \[/{print $2}' /proc/asound/cards 2>/dev/null); do
+  amixer -c "$c" scontrols 2>/dev/null | sed -n "s/^Simple mixer control '\(.*\)',.*/\1/p" | while read -r n; do
+    case "$n" in
+      Capture|Mic|"Internal Mic"|"Front Mic"|"Rear Mic"|"Headset Mic"|"Digital"|"Mic Boost"|"Internal Mic Boost"|"Headset Mic Boost")
+        case "$n" in *Boost) amixer -c "$c" -q sset "$n" 1 2>/dev/null ;; *) amixer -c "$c" -q sset "$n" 75% unmute cap 2>/dev/null ;; esac ;;
+      "Auto-Mute Mode") amixer -c "$c" -q sset "$n" Disabled 2>/dev/null ;;
+    esac
+  done
+done
+exit 0

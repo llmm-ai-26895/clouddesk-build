@@ -61,3 +61,43 @@ class LocalConsoleTests(unittest.TestCase):
         self.ag.chat_outbox_add("bonjour"); (L.state_dir()/"chat-inbox.jsonl").write_text('{"t": 9999999999, "text": "salut"}\n')
         log=self.ag.chat_log(); self.assertEqual([m["text"] for m in log][-2:],["bonjour","salut"])
 if __name__ == "__main__": unittest.main()
+
+
+class RelayTimeTests(unittest.TestCase):
+    """A wrong PC clock must not block control: freshness is judged by the relay's Date header (bounded to one day)."""
+    def req(self, rid, ts):
+        return {"id": rid, "ts": ts, "tool": "system_status", "args": {}, "sig": base64.b64encode(RELAY.sign(L.message(rid, ts, "system_status", {}))).decode()}
+    def test_offset_makes_a_skewed_pc_accept_a_fresh_command(self):
+        v = L.Verifier(L.load_pubkey(PUB), clock=lambda: 1000.0 + 3600)       # PC is one hour ahead
+        self.assertEqual(v.check(self.req("a", 1000)), "stale")
+        v.offset = -3600.0
+        self.assertIsNone(v.check(self.req("b", 1000)))
+    def test_offset_does_not_make_an_old_command_fresh(self):
+        v = L.Verifier(L.load_pubkey(PUB), clock=lambda: 1000.0 + 3600); v.offset = -3600.0
+        self.assertEqual(v.check(self.req("c", 500)), "stale"); self.assertEqual(v.check(self.req("d", 2000)), "stale")
+    def test_conn_reads_the_date_header_and_link_applies_a_bounded_offset(self):
+        import time as _t, unittest.mock as mock
+        lk = L.Link.__new__(L.Link); lk.id = {"secret": "s"}; lk.v = L.Verifier(L.load_pubkey(PUB))
+        class C:
+            date = None
+            def request(s, *a, **k): s.date = (_t.time() + 3600, _t.time()); return 200, b"{}"
+        lk.conn = C()
+        with mock.patch.object(L, "audit") as au: lk._http("GET", "/x")
+        self.assertAlmostEqual(lk.v.offset, 0.0 + 3600, delta=2); au.assert_called_once()
+        class Far(C):
+            def request(s, *a, **k): s.date = (_t.time() + 5 * 86400, _t.time()); return 200, b"{}"
+        lk.v.offset = 0.0; lk.conn = Far(); lk._http("GET", "/x"); self.assertEqual(lk.v.offset, 0.0)   # more than a day: ignored
+        class NoDate(C):
+            def request(s, *a, **k): return 200, b"{}"
+        lk.v.offset = 7.0; lk.conn = NoDate(); lk._http("GET", "/x"); self.assertEqual(lk.v.offset, 7.0)
+    def test_real_conn_parses_the_date_header(self):
+        import http.server, threading, time as _t
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(s):
+                s.send_response_only(200); s.send_header("Date", "Tue, 08 Dec 2026 11:00:00 GMT"); s.send_header("Content-Length", "2"); s.end_headers(); s.wfile.write(b"{}")
+            def log_message(s, *a): pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            c = L._Conn("http://127.0.0.1:%d" % srv.server_address[1]); c.request("GET", "/", None, {}, 5)
+            self.assertEqual(c.date[0], 1796727600.0); self.assertAlmostEqual(c.date[1], _t.time(), delta=5)
+        finally: srv.shutdown()

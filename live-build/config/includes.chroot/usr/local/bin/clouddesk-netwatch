@@ -1,0 +1,91 @@
+#!/usr/bin/python3
+"""CloudDesk internet watchdog (system service, runs as root). Every 10 s it asks: is the internet reachable? When it is not for 30 s, it climbs a ladder, one step at a time, and checks again after each step:
+  1 reconnect the saved Wi-Fi profile (nmcli device connect)   2 try each OTHER saved Wi-Fi network in turn (nmcli connection up), so a network that is up but has no internet is left for one that works   3 scan, then reconnect   4 switch the Wi-Fi radio off and on   5 restart NetworkManager
+After step 4 it waits (30 s growing to 5 min) and starts again at step 1, without limit, until the internet is back.
+It never edits or deletes a profile or any setting (it only switches to another saved network), never touches a wired link that works, and does nothing when the person has switched Wi-Fi off on purpose (radio disabled).
+Every step goes to the system log and to the CloudDesk audit log."""
+import json, os, socket, subprocess, sys, time
+
+DOWN_AFTER, CHECK_EVERY, SETTLE = 30, 10, 20
+BACKOFF = (30, 60, 120, 300)
+ANCHORS = ("1.1.1.1", "9.9.9.9")
+
+class Watch:
+    def __init__(self, run=None, sleep=time.sleep, now=time.time, tcp=None, audit=None):
+        self.run = run or self._run; self.sleep = sleep; self.now = now; self.tcp = tcp or self._tcp; self.audit = audit or self._audit
+        self.down_since = None; self.rounds = 0
+    @staticmethod
+    def _run(argv, timeout=40):
+        try: r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout); return r.returncode, (r.stdout or "")
+        except Exception: return 1, ""
+    @staticmethod
+    def _tcp(host, port=443, timeout=3):
+        try:
+            with socket.create_connection((host, port), timeout=timeout): return True
+        except OSError: return False
+    @staticmethod
+    def _audit(event, **kw):
+        try:
+            import clouddesk_admin_core as core; core.audit(event, **kw)
+        except Exception: pass
+        try: subprocess.run(["logger", "-t", "clouddesk-netwatch", event + " " + json.dumps(kw, sort_keys=True)], timeout=5)
+        except Exception: pass
+    def internet_ok(self):
+        if any(self.tcp(a) for a in ANCHORS): return True
+        return any(self.run(["ping", "-n", "-q", "-c", "2", "-W", "1", a], 8)[0] == 0 for a in ANCHORS)
+    def wifi_dev(self):
+        rc, out = self.run(["nmcli", "-t", "-f", "DEVICE,TYPE", "device"])
+        for ln in out.splitlines():
+            d, _, t = ln.partition(":")
+            if t == "wifi": return d
+        return None
+    def wifi_switched_off_by_person(self):
+        rc, out = self.run(["nmcli", "radio", "wifi"]); return out.strip() == "disabled"
+    def other_wifi_profiles(self, dev):
+        """Names of the saved Wi-Fi profiles that are not the active one (read only)."""
+        rc, out = self.run(["nmcli", "-t", "-f", "NAME,TYPE,DEVICE", "connection", "show"])
+        names = []
+        for ln in out.splitlines():
+            parts = ln.replace("\\:", "\0").split(":")
+            if len(parts) >= 3 and parts[1] == "802-11-wireless" and parts[2] != dev: names.append(parts[0].replace("\0", ":"))
+        return names
+    def steps(self, dev):
+        alt = [("other-network", [["nmcli", "connection", "up", "id", n, "ifname", dev]]) for n in self.other_wifi_profiles(dev)[:4]]
+        return [("reconnect", [["nmcli", "device", "connect", dev]]),
+                *alt,
+                ("rescan", [["nmcli", "device", "wifi", "rescan", "ifname", dev], ["nmcli", "device", "connect", dev]]),
+                ("radio", [["nmcli", "radio", "wifi", "off"], ["nmcli", "radio", "wifi", "on"]]),
+                ("restart-networkmanager", [["systemctl", "restart", "NetworkManager"]])]
+    def recover(self):
+        """One full ladder. Returns True as soon as the internet is back."""
+        dev = self.wifi_dev()
+        if not dev or self.wifi_switched_off_by_person(): return None   # nothing to repair here, or the person chose this
+        for name, cmds in self.steps(dev):
+            self.audit("netwatch_step", step=name, round=self.rounds)
+            for c in cmds:
+                self.run(c, 60)
+                if name == "radio": self.sleep(2)
+            self.sleep(SETTLE if name != "restart-networkmanager" else 3 * SETTLE)
+            if self.internet_ok(): self.audit("netwatch_recovered", step=name, round=self.rounds); return True
+        return False
+    def tick(self):
+        """One check. Returns the action taken (for tests): ok, waiting, recovered, failed, skipped."""
+        if self.internet_ok():
+            if self.down_since is not None: self.audit("netwatch_up", down_s=int(self.now() - self.down_since))
+            self.down_since = None; self.rounds = 0; return "ok"
+        t = self.now()
+        if self.down_since is None: self.down_since = t
+        if t - self.down_since < DOWN_AFTER: return "waiting"
+        r = self.recover()
+        if r is None: return "skipped"
+        if r: self.down_since = None; self.rounds = 0; return "recovered"
+        self.rounds += 1; self.sleep(BACKOFF[min(self.rounds - 1, len(BACKOFF) - 1)]); return "failed"
+    def loop(self):
+        while True:
+            try: self.tick()
+            except Exception as e: self.audit("netwatch_error", error=str(e)[:100])
+            self.sleep(CHECK_EVERY)
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--once": print(Watch().tick()); sys.exit(0)
+    Watch().loop()

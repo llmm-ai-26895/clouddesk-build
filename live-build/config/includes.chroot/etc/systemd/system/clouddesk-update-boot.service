@@ -1,0 +1,9 @@
+[Unit]
+Description=CloudDesk: boot a staged signed update (kexec), baseline stays untouched
+After=local-fs.target live-config.service
+ConditionPathExists=!/run/clouddesk-update-booted
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/clouddesk-update-boot
+[Install]
+WantedBy=multi-user.target

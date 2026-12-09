@@ -42,6 +42,16 @@ class T(unittest.TestCase):
         with mock.patch.object(nt, "_tls", return_value={"ok": False, "ms": None}):
             r, _ = self.run_health(ping=PING_BAD)
         self.assertEqual(r["verdict"], "red")
+    def test_one_dropped_probe_is_not_shown_as_red(self):
+        red = {"verdict": "red", "iface": "wlan0", "gateway": {"ok": True}, "internet": {"ok": False}, "dns": {"ok": True}}
+        green = {"verdict": "green", "iface": "wlan0", "gateway": {"ok": True}, "internet": {"ok": True}, "dns": {"ok": True}, "label_fr": "x", "label_ar": "y"}
+        nt._state["t"] = 0.0; nt._state["res"] = None
+        with mock.patch.object(nt, "REPROBE_WAIT", 0), mock.patch.object(nt, "_measure", side_effect=[red, green]) as m: r = nt.health()
+        self.assertEqual((r["verdict"], m.call_count), ("green", 2))
+        nt._state["t"] = 0.0; nt._state["res"] = None
+        with mock.patch.object(nt, "REPROBE_WAIT", 0), mock.patch.object(nt, "_measure", side_effect=[red, dict(red)]) as m: r = nt.health()
+        self.assertEqual((r["verdict"], m.call_count), ("red", 2))   # still red when it really is down: only one extra probe
+        nt._state["t"] = 0.0; nt._state["res"] = None
     def test_icmp_blocked_but_https_works_is_not_red(self):
         r, _ = self.run_health(ping=PING_BAD); self.assertTrue(r["internet"]["ok"]); self.assertNotEqual(r["verdict"], "red"); self.assertEqual(r["internet"]["avg_ms"], 40.0)
     def test_default_route_without_gateway_address_is_not_red(self):

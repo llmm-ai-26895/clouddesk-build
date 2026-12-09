@@ -1,0 +1,8 @@
+[Unit]
+Description=CloudDesk: Bluetooth on, microphone on and unmuted at boot
+After=live-config.service sound.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/clouddesk-media-init
+[Install]
+WantedBy=multi-user.target

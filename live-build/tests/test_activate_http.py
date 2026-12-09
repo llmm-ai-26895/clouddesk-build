@@ -50,4 +50,60 @@ class T(unittest.TestCase):
         with mock.patch.object(ac, "activate", act), mock.patch.object(ag, "_fix_clock", side_effect=AssertionError("no")):
             st, o = self.post({"action": "activate_team", "code": "12345678"})
         self.assertEqual((st, o["ok"]), (200, False))
+    # ---- clock: no time service in the image, so the panel sets it itself ----
+    def test_set_time_manual_ok_and_refusals(self):
+        import time as _t
+        be = 1.79e9
+        with mock.patch("clouddesk_directory.load_config", lambda *a, **k: ("https://x/", "r", be)), mock.patch.object(ag, "_set_clock", return_value=True) as sc, mock.patch("clouddesk_admin_core.audit"):
+            st, o = self.post({"action": "set_time", "time": "2027-01-02 10:30"}); self.assertEqual((st, o["ok"]), (200, True)); sc.assert_called_once()
+            self.assertAlmostEqual(sc.call_args[0][0], _t.mktime((2027, 1, 2, 10, 30, 0, 0, 0, -1)), delta=1)
+            sc.reset_mock()
+            for bad in ("2020-01-01 10:30", "garbage", "2027-13-40 10:30", "2027-01-02T10:30", "9999-01-01 00:00"):
+                st, o = self.post({"action": "set_time", "time": bad}); self.assertEqual((st, o["ok"]), (200, False), bad)
+            sc.assert_not_called()
+        for body in ({"action": "set_time", "time": 5}, {"action": "set_time", "time": "2027-01-02 10:30; id"}, {"action": "set_time", "time": "2027-01-02 10:30", "x": 1}, {"action": "stop_link", "time": "2027-01-02 10:30"}):
+            st, o = self.post(body); self.assertEqual((st, o.get("error")), (400, "one action is required"), body)
+    def test_set_time_with_explicit_utc_offset(self):
+        be = 1.79e9
+        with mock.patch("clouddesk_directory.load_config", lambda *a, **k: ("https://x/", "r", be)), mock.patch.object(ag, "_set_clock", return_value=True) as sc, mock.patch("clouddesk_admin_core.audit"):
+            st, o = self.post({"action": "set_time", "time": "2027-01-02 10:30", "tz": 60}); self.assertEqual((st, o["ok"]), (200, True))
+            self.assertEqual(sc.call_args[0][0], 1798885800 - 3600)   # 10:30 at UTC+1 is 09:30 UTC
+            sc.reset_mock()
+            st, o = self.post({"action": "set_time", "time": "2027-01-02 10:30", "tz": 7}); self.assertEqual((st, o.get("error")), (400, "one action is required"))
+            st, o = self.post({"action": "set_time", "time": "2027-01-02 10:30", "tz": "60"}); self.assertEqual(st, 400)
+            st, o = self.post({"action": "set_time", "time": "2027-01-02 10:30", "tz": True}); self.assertEqual(st, 400)
+            sc.assert_not_called()
+    def test_panel_has_the_utc_offset_choice(self):
+        h = (Path(ag.__file__).parent / "index.html").read_text()
+        self.assertIn('id="sm-tz"', h); self.assertIn("pl.tz=", h)
+    def test_set_clock_command_is_fixed_and_integer_only(self):
+        with mock.patch.object(ag.subprocess, "run") as r:
+            r.return_value.returncode = 0
+            self.assertTrue(ag._set_clock(1800000000.9))
+        self.assertEqual(r.call_args[0][0], ["sudo", "-n", "/usr/bin/date", "-u", "-s", "@1800000000"])
+    def test_fix_clock_uses_https_date_header_without_ntp(self):
+        import clouddesk_directory as dr, time as _t
+        now = _t.time() + 7200
+        with mock.patch.object(dr, "load_config", lambda *a, **k: ("https://x/", "r", 1.7e9)), mock.patch.object(dr, "server_time", lambda u: _t.time() + 86400 * 30), \
+             mock.patch.object(ag, "_set_clock", return_value=True) as sc, mock.patch.object(ag.subprocess, "run", side_effect=AssertionError("no ntp")):
+            self.assertTrue(ag._fix_clock()); sc.assert_called_once()
+    def test_fix_clock_refuses_a_header_before_the_build_date_and_falls_back(self):
+        import clouddesk_directory as dr
+        with mock.patch.object(dr, "load_config", lambda *a, **k: ("https://x/", "r", 1.8e9)), mock.patch.object(dr, "server_time", lambda u: 1.7e9 + 5), \
+             mock.patch.object(ag, "_set_clock", side_effect=AssertionError("no")), mock.patch.object(ag.subprocess, "run") as r:
+            r.return_value.stdout = "no"; self.assertFalse(ag._fix_clock(wait=0))
+    def test_server_time_reads_the_date_header_https_only(self):
+        import clouddesk_directory as dr
+        class R:
+            headers = {"Date": "Tue, 08 Dec 2026 10:00:00 GMT"}
+            def __enter__(s): return s
+            def __exit__(s, *a): return False
+        class Op:
+            def open(s, req, timeout=0): return R()
+        with mock.patch.object(dr.urllib.request, "build_opener", lambda *a: Op()):
+            self.assertEqual(dr.server_time("https://x.example/d.json"), 1796724000.0)
+            with self.assertRaises(dr.DirectoryError): dr.server_time("http://x.example/d.json")
+    def test_panel_has_the_manual_clock_field(self):
+        h = (Path(ag.__file__).parent / "index.html").read_text()
+        self.assertIn('id="sm-settime"', h); self.assertIn('act("set_time"', h)
 if __name__ == "__main__": unittest.main()

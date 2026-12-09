@@ -28,7 +28,7 @@ M = {  # message code -> (fr, ar)
  "nmdown": ("NetworkManager était arrêté : redémarré.", "كان NetworkManager متوقفا: تمت إعادة تشغيله."),
  "radio": ("Radio Wi-Fi éteinte : rallumée.", "راديو الواي فاي كان مطفأ: تم تشغيله."),
  "nolink": ("Pas de connexion active. Choisis un réseau Wi-Fi dans la section Wi-Fi, ou branche Ethernet / partage USB.", "لا يوجد اتصال نشط. اختر شبكة واي فاي من قسم Wi-Fi أو صل إيثرنت / مشاركة USB."),
- "noroute": ("Connecté au réseau mais sans accès à Internet (routeur sans Internet ou portail captif : ouvre un navigateur pour te connecter).", "متصل بالشبكة لكن بدون إنترنت (قد يكون الراوتر بلا إنترنت أو صفحة تسجيل دخول: افتح المتصفح)."),
+ "noroute": ("Le Wi-Fi est connecté, mais Internet ne passe pas encore. Souvent il faut ouvrir une page de connexion (hôtel, école, café). Appuie sur le bouton « Page de connexion » : une page s’ouvre pour te connecter.", "الواي فاي متصل لكن الإنترنت لا يعمل بعد. غالبا تحتاج إلى فتح صفحة تسجيل الدخول (فندق، مدرسة، مقهى). اضغط زر «صفحة الدخول» لتفتح لك الصفحة."),
  "dns": ("Internet répond mais pas les noms (DNS) : DNS de secours 1.1.1.1 / 9.9.9.9 appliqués à la connexion active.", "الإنترنت يعمل لكن أسماء المواقع لا (DNS): تم تطبيق 1.1.1.1 / 9.9.9.9 على الاتصال النشط."),
  "dnsfail": ("Les noms (DNS) ne répondent pas et la correction automatique a échoué.", "أسماء المواقع (DNS) لا تعمل وفشل الإصلاح التلقائي."),
  "time": ("L’horloge de l’ordinateur est fausse (année %s) : les sites sécurisés échoueront. Resynchronisation demandée.", "ساعة الجهاز خاطئة (سنة %s): المواقع الآمنة ستفشل. تم طلب المزامنة."),

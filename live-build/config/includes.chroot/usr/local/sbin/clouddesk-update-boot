@@ -1,0 +1,45 @@
+#!/usr/bin/python3
+"""Early boot, in the BASELINE image only: if a signed update was staged and armed (images/trial.json) or became the default (images/default.json),
+kexec into it instead of staying on the baseline. The baseline ISO and the boot loader are never modified: a power cycle without a good mark
+always lands back here. Two boots of a candidate without a good mark (tries >= 2) fall back to the baseline for good until the owner re-arms."""
+import json, os, subprocess, sys
+from pathlib import Path
+sys.path.insert(0, "/usr/local/lib/clouddesk")
+MAX_TRIES = 2
+def decide(root: Path, cmdline: str):
+    """Return (seq, is_trial) to boot, or None to stay on this image."""
+    if "findiso=/images/" in cmdline or "clouddesk.noupdate=1" in cmdline or "clouddesk.safe=1" in cmdline: return None
+    def rj(n):
+        try: return json.loads((root / n).read_text())
+        except (OSError, ValueError): return None
+    t = rj("trial.json")
+    if isinstance(t, dict) and isinstance(t.get("seq"), int) and int(t.get("tries", 0)) < MAX_TRIES and ready(root, t["seq"]): return t["seq"], True
+    d = rj("default.json")
+    if isinstance(d, dict) and isinstance(d.get("seq"), int) and ready(root, d["seq"]): return d["seq"], False
+    return None
+def ready(root: Path, seq: int) -> bool:
+    d = root / str(seq); return all((d / n).is_file() and (d / n).stat().st_size > 0 for n in ("vmlinuz", "initrd.img", "clouddesk.iso"))
+def bump_tries(root: Path):
+    f = root / "trial.json"; t = json.loads(f.read_text()); t["tries"] = int(t.get("tries", 0)) + 1
+    tmp = f.with_name("trial.json.tmp"); fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as h: h.write(json.dumps(t)); h.flush(); os.fsync(h.fileno())
+    os.replace(tmp, f)
+def find_root():
+    cands = ["/mnt/p"] + sorted(str(p) for p in Path("/run/live/persistence").glob("*"))
+    try: cands += [l.strip() for l in subprocess.run(["findmnt", "-rn", "-S", "LABEL=persistence", "-o", "TARGET"], capture_output=True, text=True, timeout=5).stdout.splitlines() if l.strip().startswith("/")]
+    except Exception: pass
+    for c in cands:
+        if os.path.exists(os.path.join(c, "persistence.conf")): return Path(c) / "images"
+    return None
+def main() -> int:
+    root = find_root()
+    if root is None or not root.is_dir(): return 0
+    cmdline = Path("/proc/cmdline").read_text().strip(); pick = decide(root, cmdline)
+    if pick is None: return 0
+    seq, trial = pick; d = root / str(seq)
+    if trial: bump_tries(root)
+    cl = cmdline + " findiso=/images/%d/clouddesk.iso" % seq
+    r = subprocess.run(["kexec", "-l", str(d / "vmlinuz"), "--initrd=" + str(d / "initrd.img"), "--command-line=" + cl], capture_output=True, text=True)
+    if r.returncode != 0: print("kexec load failed:", r.stderr[-200:], file=sys.stderr); return 0   # stay on the baseline
+    subprocess.run(["systemctl", "kexec"]); return 0
+if __name__ == "__main__": raise SystemExit(main())

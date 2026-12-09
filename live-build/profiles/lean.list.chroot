@@ -8,6 +8,8 @@ task-french-desktop
 firefox-esr
 # H.264+AAC decoders: Firefox loads libavcodec at run time; without it live streams and most video say "Impossible de lire cette vidéo" (slim installs no Recommends)
 libavcodec61
+# Clock: trixie ships systemd-timesyncd as a separate package that slim never pulled in (no Recommends), so the clock was never synced
+systemd-timesyncd
 network-manager
 network-manager-applet
 python3
@@ -62,3 +64,4 @@ zram-tools
 # live user creation and passwordless sudo (live-config only creates the user when user-setup is installed; sudo is a Recommends, so slim needs it listed)
 user-setup
 sudo
+kexec-tools

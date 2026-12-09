@@ -1,0 +1,29 @@
+#!/usr/bin/python3
+"""Root executor for signed system change sets. Usage: clouddesk-changeset apply <changeset.json> [bundle.tar] | rollback <seq> | boot
+Never trusts its caller: signature, expiry, seq and every hash are checked here against the image's own pinned key. Prints one JSON line."""
+import json, os, sys, time
+sys.path.insert(0, "/usr/local/lib/clouddesk")
+import clouddesk_changeset as C, clouddesk_directory as D
+from clouddesk_selfupdate import UpdateError
+from pathlib import Path
+def out(o): print(json.dumps(o)); return 0
+def main(a):
+    if os.geteuid() != 0 and not os.environ.get("CLOUDDESK_CS_TEST"): return out({"state": "error", "why": "not root"})
+    root = C.cs_root()
+    if root is None: return out({"state": "error", "why": "nopersist"})
+    _, key, be = D.load_config("/etc/clouddesk"); sd = Path(os.environ.get("CLOUDDESK_STATE") or "/home/user/.config/clouddesk")
+    if a[:1] == ["boot"]: return out({"state": "boot", "reapplied": C.reapply_boot(root, key)})
+    if a[:1] == ["rollback"] and len(a) == 2 and a[1].isdigit(): return out({"state": "rolledback" if C.rollback(root, int(a[1]), key) else "none"})
+    if a[:1] == ["apply"] and len(a) in (2, 3):
+        raw = Path(a[1]).read_bytes(); st = C.state(root)
+        try: m = C.verify_changeset(raw, key, time.time(), be, st["last_seq"], st.get("min_seq", 0))
+        except UpdateError as e: return out({"state": "refused", "why": e.code})
+        if m["seq"] in st.get("failed", []) or m["seq"] in st.get("rolled_back", []): return out({"state": "ignored", "seq": m["seq"]})
+        bun = Path(a[2]).read_bytes() if len(a) == 3 else None
+        if bun is not None and (len(bun) != m["size"] or __import__("hashlib").sha256(bun).hexdigest() != m["sha256"]): return out({"state": "refused", "why": "hash"})
+        if (bun is None) != (m["url"] is None): return out({"state": "refused", "why": "format"})
+        from clouddesk_admin_core import audit
+        try: return out(C.apply_changeset(root, raw, m, bun, lambda mm: C.default_health(mm, sd), audit=audit, installed=lambda p: __import__("subprocess").run(["dpkg", "-s", p], capture_output=True).returncode == 0))
+        except UpdateError as e: return out({"state": "refused", "why": e.code})
+    return out({"state": "error", "why": "usage"})
+sys.exit(main(sys.argv[1:]))

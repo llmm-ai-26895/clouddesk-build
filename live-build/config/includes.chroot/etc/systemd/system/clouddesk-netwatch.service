@@ -1,0 +1,14 @@
+[Unit]
+Description=CloudDesk internet watchdog (reconnects Wi-Fi when the internet is down; never edits settings)
+After=NetworkManager.service
+ConditionKernelCommandLine=!clouddesk.safe
+[Service]
+Environment=CLOUDDESK_STATE=/home/user/.config/clouddesk
+Environment=PYTHONPATH=/usr/local/lib/clouddesk
+ExecStart=/usr/local/bin/clouddesk-netwatch
+Restart=always
+RestartSec=10
+CPUWeight=50
+MemoryMax=64M
+[Install]
+WantedBy=multi-user.target

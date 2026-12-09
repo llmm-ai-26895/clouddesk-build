@@ -18,7 +18,7 @@ class T(unittest.TestCase):
         d = Path(tempfile.mkdtemp()); (d / "bin").mkdir(); (d / "med").mkdir(); log = d / "log"
         (d / "bin/python3").write_text('#!/bin/sh\necho "$@" >> %s\n' % log); (d / "bin/python3").chmod(0o755)
         if med_text is not None: (d / "med/clouddesk-relay.conf").write_text(med_text)
-        t = LINK.read_text().replace("/usr/bin/python3", str(d / "bin/python3")).replace("/etc/clouddesk/relay.conf", str(d / "etc.conf")).replace("/etc/clouddesk/relay-pubkey", str(d / "key"))
+        t = LINK.read_text().replace("/usr/local/bin/clouddesk-run clouddesk_link.py", str(d / "bin/python3")).replace("/usr/bin/python3", str(d / "bin/python3")).replace("/etc/clouddesk/relay.conf", str(d / "etc.conf")).replace("/etc/clouddesk/relay-pubkey", str(d / "key"))
         (d / "key").write_text("PUB\n")
         if etc_text is not None: (d / "etc.conf").write_text(etc_text)
         sc = d / "l.sh"; sc.write_text(t)

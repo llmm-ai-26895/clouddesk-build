@@ -53,7 +53,7 @@ class SourceProfileTests(unittest.TestCase):
     def test_slim_profile_keeps_wifi_arabic_firefox_and_link(self):
         base=Path(__file__).resolve().parents[1]
         slim={x.strip() for x in (base/"profiles/slim.list.chroot").read_text().splitlines() if x.strip() and not x.startswith("#")}
-        need={"firefox-esr","libavcodec61","fonts-noto-core","task-arabic-desktop","task-french-desktop","network-manager","wpasupplicant","iw","firmware-iwlwifi","firmware-realtek","firmware-atheros","firmware-brcm80211","firmware-mediatek","python3","python3-cryptography","parted","e2fsprogs","fdisk","lxpolkit","polkitd"}
+        need={"firefox-esr","libavcodec61","systemd-timesyncd","fonts-noto-core","task-arabic-desktop","task-french-desktop","network-manager","wpasupplicant","iw","firmware-iwlwifi","firmware-realtek","firmware-atheros","firmware-brcm80211","firmware-mediatek","python3","python3-cryptography","parted","e2fsprogs","fdisk","lxpolkit","polkitd"}
         self.assertEqual(need-slim,set())
         script=(base/"build-iso.sh").read_text(); self.assertIn("--apt-recommends false",script)
     def test_build_script_has_no_device_flash_path(self):
@@ -98,7 +98,7 @@ class SourceProfileTests(unittest.TestCase):
     def test_documented_test_count_matches_suite(self):
         base=Path(__file__).resolve().parents[1]
         count=sum(len(re.findall(r"^\s*def test_",p.read_text(),re.M)) for p in (base/"tests").glob("test_*.py"))
-        self.assertEqual(count,440)
+        self.assertEqual(count,535)
         for name in ("README.md","VERIFICATION.md"):
             self.assertIn(f"{count} tests unitaires",(base.parent/name).read_text(encoding="utf-8"))
 

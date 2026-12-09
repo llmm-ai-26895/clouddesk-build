@@ -8,6 +8,7 @@ import clouddesk_admin_core as core
 
 SYS = Path(os.environ.get("CLOUDDESK_SYSFS", "/sys"))
 MIN_INTERVAL = 30
+REPROBE_WAIT = 2
 ANCHOR_PING = ("1.1.1.1", "9.9.9.9")                 # fixed in code, never from the agent
 DNS_RESOLVERS = ("1.1.1.1", "9.9.9.9")               # plus the configured one from /etc/resolv.conf
 DNS_NAMES = ("example.com", "debian.org")
@@ -102,7 +103,10 @@ def health(force: bool = False) -> dict:
     """Cached for 30 s: repeated taps or polls never turn into probe traffic."""
     now = time.time()
     if _state["res"] is not None and now - _state["t"] < MIN_INTERVAL: return dict(_state["res"], cached=True)
-    try: res = _measure()
+    try:
+        res = _measure()
+        if res.get("verdict") == "red" and res.get("iface") is not None:   # one dropped probe must not show "Pas d'internet": look once more after 2 s
+            time.sleep(REPROBE_WAIT); res = _measure()
     except Exception:
         return {"available": False, "verdict": "unknown", "label_fr": MSG["unknown"][0], "label_ar": MSG["unknown"][1]}
     res["available"] = True; res["at"] = int(now); _state["t"] = now; _state["res"] = res

@@ -1,0 +1,2 @@
+# feature flags, one per line. voice=0 turns the mic button off.
+voice=1

@@ -1,0 +1,10 @@
+[Unit]
+Description=CloudDesk: re-apply signed change sets after a reboot (files and units only, signatures re-verified)
+After=local-fs.target live-config.service network-online.target
+ConditionKernelCommandLine=!clouddesk.safe
+ConditionKernelCommandLine=!clouddesk.nopatch
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/clouddesk-changeset boot
+[Install]
+WantedBy=multi-user.target

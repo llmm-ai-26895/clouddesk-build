@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=CloudDesk microphone on
+Exec=/usr/local/bin/clouddesk-audio-session
+Terminal=false
+NoDisplay=true

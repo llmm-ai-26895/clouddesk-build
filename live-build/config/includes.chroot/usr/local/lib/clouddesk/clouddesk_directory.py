@@ -6,7 +6,7 @@ Verified here: both signatures, expiry (max 48 h) with issued-at, a clock that i
 backwards, a sane https relay URL (real host, no userinfo/fragment/query), the client version floor. The fetch never follows a redirect,
 is https only, is size-capped, and reads only the one pinned directory URL. Nothing here sends any machine information."""
 from __future__ import annotations
-import base64, json, re, time, urllib.error, urllib.parse, urllib.request
+import base64, email.utils, json, re, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 CLIENT_VERSION = 1
@@ -92,6 +92,18 @@ def fetch(url: str, timeout: float = 10.0) -> bytes:
     except (urllib.error.URLError, OSError, ValueError): raise DirectoryError("fetch") from None
     if len(data) > MAX_BYTES: raise DirectoryError("format")
     return data
+
+def server_time(url: str, timeout: float = 10.0) -> float:
+    """Epoch seconds from the Date header of an HTTPS reply from the pinned directory host (TLS-authenticated, port 443: works where NTP is blocked).
+    https only, no redirect, the body is never read. Raises DirectoryError."""
+    p = urllib.parse.urlsplit(url)
+    if p.scheme != "https" or not p.hostname or p.username is not None or p.fragment: raise DirectoryError("config")
+    op = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler())
+    try:
+        with op.open(urllib.request.Request(url, headers={"User-Agent": "clouddesk-directory/1"}), timeout=timeout) as r:
+            d = r.headers.get("Date")
+        return email.utils.parsedate_to_datetime(d).timestamp()
+    except (urllib.error.URLError, OSError, ValueError, TypeError, AttributeError): raise DirectoryError("fetch") from None
 
 def load_config(conf_dir="/etc/clouddesk") -> tuple[str, str, float]:
     """(directory url, root pubkey b64, build epoch). Missing/empty root or url = not configured."""

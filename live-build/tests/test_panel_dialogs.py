@@ -8,7 +8,7 @@ class Dialogs(unittest.TestCase):
     def test_no_native_confirm_alert_or_prompt(self):
         for fn in ("confirm", "alert", "prompt"):
             self.assertEqual(len(re.findall(r"(?<![A-Za-z.])%s\(" % fn, self.s)), 0, fn)
-        self.assertEqual(self.s.count("await askc("), 10)
+        self.assertEqual(self.s.count("await askc("), 12)
     def test_in_page_dialog_fits_the_window_width(self):
         i = self.s.index("const askc="); h = self.s[i:i + 1400]
         for need in ("position:fixed", "inset:0", "max-width:100%", "overflow-wrap:anywhere", "white-space:pre-wrap", "OK", "Annuler"): self.assertIn(need, h)

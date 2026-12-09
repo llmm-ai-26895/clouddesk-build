@@ -34,5 +34,5 @@ class T(unittest.TestCase):
     def test_wiring_local_only(self):
         a = (R / "lib/clouddesk/clouddesk_agent.py").read_text(); self.assertIn('("update_preview","update_run","update_status")', a)
         import clouddesk_admin_tools as t; self.assertFalse([n for n in t.TOOLS if "update" in n])         # not a team tool
-        h = (R / "lib/clouddesk/index.html").read_text(); [self.assertIn(i, h) for i in ('id="sm-update"', 'id="sm-upgo"')]; self.assertEqual(h.count("await askc("), 10)
+        h = (R / "lib/clouddesk/index.html").read_text(); [self.assertIn(i, h) for i in ('id="sm-update"', 'id="sm-upgo"')]; self.assertEqual(h.count("await askc("), 12)
 if __name__ == "__main__": unittest.main()

@@ -1,2 +1,2 @@
 #!/bin/sh
-exec /usr/bin/python3 /usr/local/lib/clouddesk/clouddesk_agent.py "$@"
+exec /usr/local/bin/clouddesk-run clouddesk_agent.py "$@"

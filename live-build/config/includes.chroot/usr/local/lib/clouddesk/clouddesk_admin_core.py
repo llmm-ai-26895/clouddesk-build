@@ -29,6 +29,11 @@ def audit(event: str, **fields) -> None:
 
 STOP = threading.Event()   # set by the link on SIGTERM or the Stop button; also true while STATE/link-stop exists
 def stop_requested() -> bool: return STOP.is_set() or (STATE / "link-stop").exists()
+CANCEL_GEN = 0   # bumped by cancel_running(): every command that started before the bump is ended (the link stays up, later commands run normally)
+_CANCEL_LOCK = threading.Lock()
+def cancel_running() -> int:
+    global CANCEL_GEN
+    with _CANCEL_LOCK: CANCEL_GEN += 1; return CANCEL_GEN
 _NO_KILL = ("apt-get", "dpkg", "apt", "pip")   # never killed mid-run: an interrupted dpkg can leave the system half-installed
 
 def run(argv: list[str], timeout: int = 120, env: dict | None = None, cwd: str | None = None, protect: bool = False) -> dict:
@@ -40,12 +45,13 @@ def run(argv: list[str], timeout: int = 120, env: dict | None = None, cwd: str |
     except OSError as exc:
         res = {"exit": None, "error": str(exc)}; audit("exec", argv=argv, exit=None, error=res["error"]); return res
     import signal as _sg
-    t0 = time.time(); res = None
+    t0 = time.time(); res = None; gen0 = CANCEL_GEN
     while True:
         try: out, err = pr.communicate(timeout=0.2); res = {"exit": pr.returncode, "stdout": (out or "")[-MAX_OUT:], "stderr": (err or "")[-MAX_OUT:]}; break
         except subprocess.TimeoutExpired: pass
-        if time.time() - t0 > timeout or (stop_requested() and not protected):
-            why = f"timeout after {timeout}s" if time.time() - t0 > timeout else "stopped"
+        cancelled = CANCEL_GEN != gen0
+        if time.time() - t0 > timeout or ((stop_requested() or cancelled) and not protected):
+            why = f"timeout after {timeout}s" if time.time() - t0 > timeout else ("cancelled" if cancelled and not stop_requested() else "stopped")
             try: os.killpg(pr.pid, _sg.SIGTERM)
             except OSError: pass
             try: pr.communicate(timeout=3)

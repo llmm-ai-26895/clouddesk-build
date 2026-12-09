@@ -76,4 +76,10 @@ class Write(unittest.TestCase):
         self.assertIn("persistence", subprocess.run(["dumpe2fs", "-h", str(img)], text=True, capture_output=True).stdout.split("Filesystem volume name:")[1].split("\n")[0])
         self.assertEqual(subprocess.run(["debugfs", "-R", "cat /persistence.conf", str(img)], text=True, capture_output=True).stdout.strip(), "/home union")
         shutil.rmtree(d)
+class WifiPortabilityFiles(unittest.TestCase):
+    def test_saved_wifi_follows_the_stick_and_power_save_is_off(self):
+        root = Path(__file__).resolve().parents[1] / "config/includes.chroot"
+        sh = (root / "usr/local/bin/clouddesk-persistence").read_text()
+        self.assertIn("/etc/NetworkManager/system-connections union", sh); self.assertIn("/home union", sh)
+        self.assertIn("wifi.powersave = 2", (root / "etc/NetworkManager/conf.d/20-clouddesk-wifi.conf").read_text())
 if __name__ == "__main__": unittest.main()

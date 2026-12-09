@@ -25,6 +25,7 @@ SHOTS = Path("/tmp/clouddesk-shots")
 VDISPLAY = os.environ.get("CLOUDDESK_VDISPLAY", ":99"); _VPROCS: list = []; VSIZE = "1366x768x24"
 REAL_SECONDS = 600
 _last_act = {"t": 0.0, "pos": None}   # our last action on the real screen and where we left the cursor
+OFFLINE_RE = re.compile(r"Temporary failure resolving|Could not resolve|Network is unreachable|Name or service not known|Failed to fetch|Connection timed out|Cannot initiate the connection|No matching distribution found", re.I)
 PKG_CMD = re.compile(r"(?<![\w-])(apt-get|apt|dpkg|pip3?|aptitude)(?![\w-])")
 KEY_RE = re.compile(r"[A-Za-z0-9_+\-]{1,40}")          # xdotool key names joined with + (ctrl+l, Return, F5)
 NOTIFY_EVERY = 20.0
@@ -130,7 +131,7 @@ def _safe_path(path: str, write: bool = False) -> tuple[Path | None, str]:
     return rp, ""
 
 def _res(r: dict) -> str:
-    o = {k: r.get(k) for k in ("exit", "stdout", "stderr", "error") if r.get(k) is not None}
+    o = {k: r.get(k) for k in ("exit", "stdout", "stderr", "error", "hint") if r.get(k) is not None}
     for k in ("stdout", "stderr"):
         if isinstance(o.get(k), str) and len(o[k]) > MAX_STREAM: o[k] = "[cut: showing the last %d characters]\n" % MAX_STREAM + o[k][-MAX_STREAM:]
     return json.dumps(o, ensure_ascii=False)
@@ -150,7 +151,10 @@ def shell_run(command: str, timeout: int = 60, cwd: str = "", display: str = "ag
     e = _prepare(display, acting=False)
     if e: return e
     pkg = bool(PKG_CMD.search(command))   # an interrupted dpkg can leave the system half-installed: Stop does not kill package commands, and they get up to 30 min
-    r = _res(core.run(["/bin/bash", "-c", command], timeout=max(timeout, 1800) if pkg else timeout, env=_gui_env(display), cwd=wd, protect=pkg)); _after(display); return r
+    rr = core.run(["/bin/bash", "-c", command], timeout=max(timeout, 1800) if pkg else timeout, env=_gui_env(display), cwd=wd, protect=pkg)
+    if pkg and isinstance(rr, dict) and rr.get("exit") not in (0, None) and OFFLINE_RE.search(str(rr.get("stderr") or "") + str(rr.get("stdout") or "")):
+        rr = dict(rr); rr["hint"] = "No internet on this computer (or the package server is unreachable): check the Wi-Fi or cable, then retry."   # read-only hint, nothing is retried
+    r = _res(rr); _after(display); return r
 
 def fs_list(path: str) -> str:
     rp, err = _safe_path(path)
@@ -257,7 +261,13 @@ def type_text(text: str, display: str = "agent") -> str:
     if not isinstance(text, str) or not text or len(text) > 2000 or "\x00" in text: return "Error: text 1-2000 characters"
     return _x(["xdotool", "type", "--delay", "20", "--", text], "type_text", f"{len(text)} chars", timeout=60, display=display)
 
-def window_list(display: str = "agent") -> str: return _x(["wmctrl", "-l"], "window_list", "", display=display)
+def window_list(display: str = "agent") -> str:
+    r = _x(["wmctrl", "-l"], "window_list", "", display=display)
+    try:
+        o = json.loads(r)
+        if isinstance(o, dict) and o.get("exit") == 1 and not (o.get("stdout") or "").strip() and not (o.get("stderr") or "").strip(): return "no windows"   # wmctrl exits 1 with no text on an empty desktop
+    except ValueError: pass
+    return r
 
 def window_focus(title: str, display: str = "agent") -> str:
     if not isinstance(title, str) or not title or len(title) > 200 or "\x00" in title: return "Error: bad title"

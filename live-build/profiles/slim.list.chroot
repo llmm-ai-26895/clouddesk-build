@@ -19,6 +19,8 @@ fonts-noto-core
 firefox-esr
 # H.264+AAC decoders: Firefox loads libavcodec at run time; without it live streams and most video say "Impossible de lire cette vidéo" (slim installs no Recommends)
 libavcodec61
+# Clock: trixie ships systemd-timesyncd as a separate package that slim never pulled in (no Recommends), so the clock was never synced
+systemd-timesyncd
 network-manager
 network-manager-applet
 python3
@@ -71,7 +73,18 @@ xvfb
 xprintidle
 x11-utils
 zram-tools
+# Audio: Intel SOF firmware (Tiger Lake and newer need /lib/firmware/intel/sof*; Debian ships it as firmware-sof-signed), ALSA UCM profiles (SoundWire/SOF cards need them), PipeWire with the PulseAudio socket and WirePlumber for Firefox, alsa-utils for alsamixer/aplay. Slim installs no Recommends, so each piece is listed.
+firmware-sof-signed
+alsa-utils
+alsa-ucm-conf
+pipewire-pulse
+wireplumber
+dbus-user-session
 
 # live user creation and passwordless sudo (live-config only creates the user when user-setup is installed; sudo is a Recommends, so slim needs it listed)
 user-setup
 sudo
+kexec-tools
+# Bluetooth (CLI only, no GUI): bluez + the PipeWire Bluetooth audio plugin (headsets, speakers); firmware for common adapters is already in firmware-misc-nonfree/firmware-atheros/firmware-realtek.
+bluez
+libspa-0.2-bluetooth

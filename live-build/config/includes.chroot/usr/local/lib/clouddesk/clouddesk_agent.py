@@ -101,6 +101,21 @@ def chat_outbox_add(text):
     d=LINK_STATE; d.mkdir(mode=0o700,parents=True,exist_ok=True)
     with open(d/"chat-outbox.jsonl","a",encoding="utf-8") as f: f.write(json.dumps({"t":time.time(),"text":text[:500]},ensure_ascii=False)+"\n")
 
+VOICE_MAX=300*1024
+def voice_enabled():
+    try: return "voice=0" not in Path("/etc/clouddesk/features").read_text().split()
+    except OSError: return True
+def chat_outbox_add_voice(b64,mime):
+    import base64,binascii
+    if not voice_enabled(): return 503,{"ok":False,"error":"voice off"}
+    if mime not in ("audio/webm","audio/ogg","audio/mp4") or not isinstance(b64,str): return 400,{"ok":False,"error":"bad audio"}
+    try: raw=base64.b64decode(b64,validate=True)
+    except (binascii.Error,ValueError): return 400,{"ok":False,"error":"bad audio"}
+    if not 200<len(raw)<=VOICE_MAX: return 413,{"ok":False,"error":"audio size"}
+    d=LINK_STATE; d.mkdir(mode=0o700,parents=True,exist_ok=True)
+    with open(d/"chat-outbox.jsonl","a",encoding="utf-8") as f: f.write(json.dumps({"t":time.time(),"text":"\U0001F3A4","audio_b64":b64,"mime":mime})+"\n")
+    return 200,{"ok":True}
+
 def chat_log(limit=20):
     out=[]
     for name,who in (("chat-outbox.jsonl","me"),("chat-inbox.jsonl","team")):
@@ -260,6 +275,97 @@ def get_network_status():
         interfaces=[]; error="network status command unavailable"
     return {"interfaces":interfaces,"wifi":get_wifi_status(),"error":error}
 
+USB_NAME="Espace USB"
+THUNAR="/usr/bin/thunar"
+def usb_dir():
+    """The team's shared folder on the persistent /home (survives reboots on the stick). Created on demand, never a symlink."""
+    return Path.home()/USB_NAME
+def usb_ensure():
+    d=usb_dir()
+    if d.is_symlink(): return None
+    try: d.mkdir(mode=0o755,parents=True,exist_ok=True)
+    except OSError: return None
+    try:   # sidebar entry in Thunar/GTK file dialogs
+        b=Path.home()/".config"/"gtk-3.0"/"bookmarks"; line="file://"+str(d).replace(" ","%20")+" "+USB_NAME
+        b.parent.mkdir(parents=True,exist_ok=True)
+        cur=b.read_text(encoding="utf-8") if b.exists() else ""
+        if line not in cur.splitlines(): b.write_text(cur+("" if cur.endswith("\n") or not cur else "\n")+line+"\n",encoding="utf-8")
+    except OSError: pass
+    return d
+def usb_info():
+    d=usb_ensure()
+    if d is None: return {"ok":False,"error":"Dossier indisponible / المجلد غير متاح"}
+    try:
+        st=os.statvfs(str(d)); free=st.f_bavail*st.f_frsize; total=st.f_blocks*st.f_frsize
+    except OSError: free=total=None
+    n=0
+    try: n=sum(1 for e in d.iterdir() if not e.name.startswith("."))
+    except OSError: pass
+    return {"ok":True,"path":str(d),"free":free,"total":total,"files":n,"persistent":persist_on()}
+def _spawn(cmd):
+    try: subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True); return True
+    except OSError: return False
+def usb_open():
+    """Open the shared folder in a file window, instantly, on this machine (no relay)."""
+    d=usb_ensure()
+    if d is None: return 503,{"ok":False,"error":"Dossier indisponible / المجلد غير متاح"}
+    cmds=[]
+    if os.access(THUNAR,os.X_OK): cmds.append([THUNAR,str(d)])
+    o=find_opener()
+    if o: cmds.append([o,str(d)])
+    if not any(_spawn(c) for c in cmds): return 503,{"ok":False,"error":"Aucun gestionnaire de fichiers / لا يوجد مدير ملفات"}
+    import clouddesk_admin_core as core; core.audit("local_open_usb")
+    return 200,{"ok":True,**usb_info()}
+APK_DIR=Path(os.environ.get("CLOUDDESK_SHARE","/usr/local/share/clouddesk")); APK_NAME="OmdaaChat.apk"
+def apk_info():
+    """The controller app for the phone, shipped in the image. Its sha256 is checked against the pinned value before it is offered."""
+    f=APK_DIR/APK_NAME
+    try:
+        want=(APK_DIR/(APK_NAME+".sha256")).read_text().split()[0]; import hashlib; got=hashlib.sha256(f.read_bytes()).hexdigest()
+    except (OSError,IndexError): return {"present":False,"ok":False}
+    return {"present":True,"ok":got==want,"sha256":got,"size":f.stat().st_size}
+def apk_save():
+    """Copy the verified app to Espace USB (works offline) and open that folder; the phone user installs it from there or by the relay QR."""
+    i=apk_info()
+    if not i.get("ok"): return 503,{"ok":False,"error":"Application absente ou altérée / التطبيق غير موجود أو معدل"}
+    d=usb_ensure()
+    if d is None: return 503,{"ok":False,"error":"Dossier indisponible / المجلد غير متاح"}
+    import shutil; tmp=d/(".tmp-"+APK_NAME); shutil.copyfile(APK_DIR/APK_NAME,tmp); os.replace(tmp,d/APK_NAME)
+    import clouddesk_admin_core as core; core.audit("local_save_apk")
+    code,obj=usb_open(); return 200,{"ok":True,"file":str(d/APK_NAME),**{k:i[k] for k in ("sha256","size")}}
+CAPTIVE_URL="http://neverssl.com"
+def captive_open():
+    """A network that says 'connected' but has no Internet is often a hotel/school login page: open a plain-HTTP page so the portal can show itself."""
+    b=find_browser()
+    if not b: return 503,{"ok":False,"error":"Pas de navigateur / لا يوجد متصفح"}
+    cmd=[b,"--new-window",CAPTIVE_URL] if os.path.basename(b).startswith(("firefox","chromium")) else [b,CAPTIVE_URL]
+    if not _spawn(cmd): return 503,{"ok":False,"error":"Impossible d'ouvrir / تعذر الفتح"}
+    return 200,{"ok":True}
+def pair_api(payload):
+    import clouddesk_pair as pr
+    op=payload.get("op") if isinstance(payload,dict) and set(payload)=={"op"} else None
+    if op not in ("new","revoke"): return 400,{"ok":False,"error":"bad request"}
+    return (200,{"ok":True}) if pr.request(op) else (503,{"ok":False,"error":"state dir not writable"})
+def sysupdate_view():
+    """State of the signed self-update for the panel (never anything secret)."""
+    import clouddesk_selfupdate as su
+    try: d=json.loads((LINK_STATE/"update-state.json").read_text())
+    except (OSError,ValueError): d={}
+    root=su.images_root(); out={"state":d.get("state"),"seq":d.get("seq"),"version":d.get("version"),"fr":d.get("fr"),"ar":d.get("ar"),"persist":root is not None,"running":su.running_seq()}
+    if root is not None:
+        st=su.state(root); out.update({"staged":st.get("staged"),"default":st.get("default")})
+    return out
+def sysupdate_api(payload):
+    op=payload.get("op") if isinstance(payload,dict) and set(payload)=={"op"} else None
+    if op=="check":
+        try: LINK_STATE.mkdir(mode=0o700,parents=True,exist_ok=True); (LINK_STATE/"update-check").touch(mode=0o600); return 200,{"ok":True}
+        except OSError: return 503,{"ok":False}
+    if op=="rollback":
+        import clouddesk_selfupdate as su
+        root=su.images_root()
+        if root is None: return 409,{"ok":False,"error":"no persistence"}
+        su.rollback(root); import clouddesk_admin_core as core; core.audit("selfupdate_rollback"); return 200,{"ok":True}
+    return 400,{"ok":False,"error":"bad request"}
 def make_status():
     return {"system":"CloudDesk Live prototype","kernel":platform.release(),"hostname":socket.gethostname(),"network":get_network_status(),"controller":"local-only","remote_control":read_link_state().get("relay")=="ok","shell_access":False,"disk_access":False}
 
@@ -287,9 +393,24 @@ def persist_apply(disk):
 
 class LocalServer(ThreadingHTTPServer):
     daemon_threads=True; allow_reuse_address=True
-CLOCK_STILL_WRONG="L'heure de l'ordinateur est toujours fausse. Le réseau bloque peut-être la mise à l'heure: essaie un autre Wi-Fi ou un partage de connexion du téléphone, puis réessaie. / ساعة الحاسوب ما زالت غير صحيحة. ربما الشبكة تمنع ضبط الوقت: جرب شبكة أخرى أو مشاركة اتصال الهاتف ثم أعد المحاولة."
+CLOCK_STILL_WRONG="L'heure de l'ordinateur est toujours fausse. Règle-la à la main (Régler l'heure) ou essaie un autre Wi-Fi, puis réessaie. / ساعة الحاسوب ما زالت غير صحيحة. اضبطها يدويا (ضبط الوقت) أو جرب شبكة أخرى ثم أعد المحاولة."
+CLOCK_BAD_INPUT="Date ou heure invalide. / تاريخ أو وقت غير صالح."
+def _set_clock(epoch):
+    """Set the system clock (root through sudo, fixed arguments, integer only). True when the command succeeded."""
+    try:
+        r=subprocess.run(["sudo","-n","/usr/bin/date","-u","-s","@%d"%int(epoch)],capture_output=True,timeout=10,stdin=subprocess.DEVNULL)
+        return r.returncode==0
+    except Exception: return False
 def _fix_clock(wait=15):
-    """Restart the time service, then wait up to `wait` s for it to report synchronised. Never raises."""
+    """1) Date header of the pinned HTTPS directory host (no NTP needed, only port 443), accepted when not before the image build date.
+    2) restart the time service and wait up to `wait` s. Never raises."""
+    try:
+        import clouddesk_directory as _dr
+        url,_root,be=_dr.load_config()
+        t=_dr.server_time(url)
+        if t>=be and t>=1.7e9 and abs(t-time.time())>_dr.SKEW:
+            if _set_clock(t): return True
+    except Exception: pass
     try:
         subprocess.run(["sudo","-n","/usr/bin/systemctl","restart","systemd-timesyncd"],capture_output=True,timeout=20,stdin=subprocess.DEVNULL)
         end=time.time()+wait
@@ -299,6 +420,19 @@ def _fix_clock(wait=15):
             time.sleep(1)
     except Exception: pass
     return False
+def manual_clock_epoch(text,tz=None):
+    """'YYYY-MM-DD HH:MM' -> epoch, or None. tz = minutes east of UTC the person typed it in (a multiple of 15, -720..840); None = the computer's own zone. Not before the image build date (minus one day for zones)."""
+    import re as _re, datetime as _dt
+    if not isinstance(text,str) or not _re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}",text): return None
+    try:
+        d=_dt.datetime.strptime(text,"%Y-%m-%d %H:%M")
+        if tz is None: e=time.mktime(d.timetuple())
+        elif type(tz) is int and -720<=tz<=840 and tz%15==0: e=float(__import__("calendar").timegm(d.timetuple())-tz*60)
+        else: return None
+        import clouddesk_directory as _dr
+        be=_dr.load_config()[2]
+    except Exception: return None
+    return e if (e>=be-86400 and e>=1.7e9 and e<4.1e9) else None
 
 class Handler(BaseHTTPRequestHandler):
     server_version="CloudDeskLocal/0.1"; sys_version=""
@@ -332,6 +466,11 @@ class Handler(BaseHTTPRequestHandler):
         if path=="/api/autonomy":
             import clouddesk_autonomy as au; self._send(200,json.dumps(au.status()).encode()); return
         if path=="/api/end-pending": self._send(200,json.dumps({"kind":take_end_request()}).encode()); return
+        if path=="/api/pair":
+            import clouddesk_pair as pr; self._send(200,json.dumps(pr.panel_view(),ensure_ascii=False).encode()); return
+        if path=="/api/sysupdate": self._send(200,json.dumps(sysupdate_view(),ensure_ascii=False).encode()); return
+        if path=="/api/apk": self._send(200,json.dumps(apk_info()).encode()); return
+        if path=="/api/usb": self._send(200,json.dumps(usb_info(),ensure_ascii=False).encode()); return
         if path=="/api/link": self._send(200,json.dumps(read_link_state()).encode()); return
         if path=="/api/status": self._send(200,json.dumps(make_status(),ensure_ascii=False).encode()); return
         if path=="/api/selftest":
@@ -353,7 +492,7 @@ class Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+self.server.csrf_token): self._send(403,b'{"error":"invalid local token"}'); return
         try: n=int(self.headers.get("Content-Length","0"))
         except ValueError: n=-1
-        limit=MAX_TOOL_BODY if urlparse(self.path).path=="/api/tool" else MAX_BODY
+        _pp=urlparse(self.path).path; limit=MAX_TOOL_BODY if _pp=="/api/tool" else (VOICE_MAX*4//3+200 if _pp=="/api/voice" else MAX_BODY)
         if n<0 or n>limit: self._send(413,b'{"error":"request too large"}'); return
         try: payload=json.loads(self.rfile.read(n) or b"{}")
         except (json.JSONDecodeError,UnicodeDecodeError): self._send(400,b'{"error":"invalid JSON"}'); return
@@ -378,6 +517,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200,json.dumps(rp.run_playbook(payload.get("lang","fr")),ensure_ascii=False).encode()); return
         if pth=="/api/open" and isinstance(payload,dict) and set(payload)=={"name"}:
             code,obj=results_open(payload["name"]); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
+        if pth=="/api/sysupdate": code,obj=sysupdate_api(payload); self._send(code,json.dumps(obj).encode()); return
+        if pth=="/api/pair": code,obj=pair_api(payload); self._send(code,json.dumps(obj).encode()); return
+        if pth=="/api/apk" and payload=={"op":"save"}: code,obj=apk_save(); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
+        if pth=="/api/usb" and payload=={"op":"open"}: code,obj=usb_open(); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
+        if pth=="/api/captive" and payload=={"op":"open"}: code,obj=captive_open(); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/settings" and payload=={"op":"save"}:
             import clouddesk_settings as sg; self._send(200,json.dumps(sg.save(read_link_state()),ensure_ascii=False).encode()); return
         if pth=="/api/devlog" and payload=={"op":"save"}:
@@ -399,9 +543,11 @@ class Handler(BaseHTTPRequestHandler):
             import clouddesk_devices as dv; code,obj=dv.device_api(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
         if pth=="/api/wifi" and isinstance(payload,dict):
             code,obj=local_wifi(payload); self._send(code,json.dumps(obj,ensure_ascii=False).encode()); return
+        if pth=="/api/voice" and isinstance(payload,dict) and set(payload)=={"audio","mime"}:
+            code,obj=chat_outbox_add_voice(payload["audio"],payload["mime"]); self._send(code,json.dumps(obj).encode()); return
         if pth=="/api/chat" and isinstance(payload,dict) and set(payload)=={"text"} and isinstance(payload["text"],str) and payload["text"].strip():
             chat_outbox_add(payload["text"].strip()); self._send(200,b'{"ok":true}'); return
-        act_ok=isinstance(payload,dict) and (set(payload)=={"action"} or (set(payload)=={"action","code"} and payload.get("action")=="activate_team" and isinstance(payload.get("code"),str) and len(payload["code"])<=16))   # only the activation carries one extra field: its one-time code
+        act_ok=isinstance(payload,dict) and (set(payload)=={"action"} or (set(payload)=={"action","code"} and payload.get("action")=="activate_team" and isinstance(payload.get("code"),str) and len(payload["code"])<=16) or (set(payload)<={"action","time","tz"} and {"action","time"}<=set(payload) and payload.get("action")=="set_time" and isinstance(payload.get("time"),str) and len(payload["time"])<=16 and ("tz" not in payload or (type(payload["tz"]) is int and -720<=payload["tz"]<=840 and payload["tz"]%15==0))))   # only the activation carries one extra field: its one-time code
         if not act_ok: self._send(400,b'{"error":"one action is required"}'); return
         if urlparse(self.path).path!="/api/action": self._send(404,b'{"error":"not found"}'); return
         action=payload.get("action")
@@ -427,6 +573,14 @@ class Handler(BaseHTTPRequestHandler):
                 else: f.unlink(missing_ok=True)
             except OSError: self._send(500,b'{"error":"Could not change the pause"}'); return
             self._send(200,json.dumps({"ok":True,"paused":action=="pause_ai","message":"AI paused" if action=="pause_ai" else "AI resumed"}).encode()); return
+        if action=="set_time":   # local only (token + same origin): manual clock, no network needed
+            e=manual_clock_epoch(payload.get("time"),payload.get("tz"))
+            if e is None: self._send(200,json.dumps({"ok":False,"message":CLOCK_BAD_INPUT}).encode()); return
+            ok=_set_clock(e)
+            try:
+                import clouddesk_admin_core as _core; _core.audit("set_time",result="ok" if ok else "failed")
+            except Exception: pass
+            self._send(200,json.dumps({"ok":ok,"message":"Heure réglée. / تم ضبط الوقت." if ok else "Impossible de régler l'heure. / تعذر ضبط الوقت."},ensure_ascii=False).encode()); return
         if action=="activate_team":   # local only (token + same origin): never a remote tool
             import clouddesk_activate as _ac, clouddesk_directory as _dr, clouddesk_admin_core as _core
             try:

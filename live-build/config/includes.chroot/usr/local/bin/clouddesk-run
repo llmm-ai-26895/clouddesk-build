@@ -1,0 +1,24 @@
+#!/usr/bin/python3
+"""Start a CloudDesk service from the signed patch set when one is valid, else from the image's own code. Usage: clouddesk-run <script.py> [args].
+Any problem at all means the image's own code runs, so a bad patch can delay a fix but never stop the service."""
+import os, sys
+LIB = "/usr/local/lib/clouddesk"
+def main():
+    script = sys.argv[1]; args = sys.argv[2:]; target = os.path.join(LIB, script); env = dict(os.environ)
+    try:
+        if "clouddesk.safe" in open("/proc/cmdline").read() or "clouddesk.nopatch" in open("/proc/cmdline").read(): raise RuntimeError("off")
+        sys.path.insert(0, LIB)
+        import clouddesk_patch as P, clouddesk_directory as D
+        root = P.patches_root()
+        if root is not None and root.is_dir():
+            _, key, be = D.load_config("/etc/clouddesk")
+            pick = P.choose(root, key, be)
+            if pick:
+                d, seq, pending = pick
+                if pending: P.note_start(root, seq)
+                target = os.path.join(str(d), script); env["CLOUDDESK_PATCH_SEQ"] = str(seq); env["CLOUDDESK_PATCH_PENDING"] = "1" if pending else "0"
+                if not os.path.isfile(target): target = os.path.join(LIB, script); env.pop("CLOUDDESK_PATCH_SEQ", None)
+    except Exception:
+        target = os.path.join(LIB, script); env.pop("CLOUDDESK_PATCH_SEQ", None)
+    os.execve("/usr/bin/python3", ["python3", target] + args, env)
+main()

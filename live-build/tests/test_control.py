@@ -11,6 +11,16 @@ class T(unittest.TestCase):
         p = [mock.patch.object(core, "STATE", self.state), mock.patch.object(au, "is_on", lambda *a, **k: True), mock.patch.object(ct.shutil, "which", lambda n: None if n in ("notify-send", "logger") else "/usr/bin/" + n), mock.patch.object(ct, "_vscreen_up", lambda: None)]
         for x in p: x.start(); self.addCleanup(x.stop)
         ct._last_notice[0] = 0
+    def test_window_list_says_no_windows_on_an_empty_desktop(self):
+        with mock.patch.object(ct, "_x", return_value=json.dumps({"exit": 1})): self.assertEqual(ct.window_list(), "no windows")
+        with mock.patch.object(ct, "_x", return_value=json.dumps({"exit": 1, "stderr": "Cannot open display"})): self.assertIn("Cannot open display", ct.window_list())
+        with mock.patch.object(ct, "_x", return_value="0x01 0 host Terminal"): self.assertIn("Terminal", ct.window_list())
+    def test_package_command_without_internet_gets_a_hint_and_other_commands_do_not(self):
+        off = {"exit": 100, "stderr": "Temporary failure resolving 'deb.debian.org'"}
+        with mock.patch.object(ct.core, "run", return_value=dict(off)): o = json.loads(ct.shell_run("apt-get update"))
+        self.assertIn("No internet", o["hint"]); self.assertEqual(o["exit"], 100)
+        with mock.patch.object(ct.core, "run", return_value=dict(off)): self.assertNotIn("hint", json.loads(ct.shell_run("echo Temporary failure resolving")))
+        with mock.patch.object(ct.core, "run", return_value={"exit": 0, "stdout": "ok"}): self.assertNotIn("hint", json.loads(ct.shell_run("apt list")))
     def test_all_tools_registered_and_remote_reachable(self):
         for n in ct.CONTROL_TOOLS: self.assertIn(n, tools.TOOLS); self.assertNotIn(n, tools.LOCAL_ONLY)
         self.assertEqual(set(ct.CONTROL_TOOLS), set(ct.TOOLS))
