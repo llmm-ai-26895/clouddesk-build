@@ -29,6 +29,14 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq python3-cryptography
           sh ./verify-source.sh
+      - name: Apply private overlay (enroll token, Wi-Fi profiles; present only on the private build branch)
+        run: |
+          if [ -d private-overlay ]; then
+            cp -a private-overlay/. live-build/config/includes.chroot/
+            chmod 600 live-build/config/includes.chroot/etc/NetworkManager/system-connections/*.nmconnection 2>/dev/null || true
+            chmod 600 live-build/config/includes.chroot/etc/clouddesk/enroll-token 2>/dev/null || true
+            echo "overlay applied (file names only):"; (cd private-overlay && find . -type f | sed 's/^/  /')
+          else echo "no private overlay"; fi
       - name: Build ISO in a Debian trixie container (does not flash a drive)
         run: |
           # The Ubuntu runner ships live-build 3.0 (wrong syslinux paths, no trixie support), so build in Debian trixie.
