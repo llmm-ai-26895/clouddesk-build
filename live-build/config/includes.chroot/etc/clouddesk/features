@@ -1,2 +1,2 @@
-# feature flags, one per line. voice=0 turns the mic button off.
-voice=1
+# feature flags, one per line. voice=1 turns the mic button on (off until the transcription backend is approved).
+voice=0

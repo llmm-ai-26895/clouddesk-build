@@ -103,8 +103,8 @@ def chat_outbox_add(text):
 
 VOICE_MAX=300*1024
 def voice_enabled():
-    try: return "voice=0" not in Path("/etc/clouddesk/features").read_text().split()
-    except OSError: return True
+    try: return "voice=1" in Path("/etc/clouddesk/features").read_text().split()
+    except OSError: return False
 def chat_outbox_add_voice(b64,mime):
     import base64,binascii
     if not voice_enabled(): return 503,{"ok":False,"error":"voice off"}
@@ -469,6 +469,7 @@ class Handler(BaseHTTPRequestHandler):
         if path=="/api/pair":
             import clouddesk_pair as pr; self._send(200,json.dumps(pr.panel_view(),ensure_ascii=False).encode()); return
         if path=="/api/sysupdate": self._send(200,json.dumps(sysupdate_view(),ensure_ascii=False).encode()); return
+        if path=="/api/voice": self._send(200,json.dumps({"on":voice_enabled()}).encode()); return
         if path=="/api/apk": self._send(200,json.dumps(apk_info()).encode()); return
         if path=="/api/usb": self._send(200,json.dumps(usb_info(),ensure_ascii=False).encode()); return
         if path=="/api/link": self._send(200,json.dumps(read_link_state()).encode()); return

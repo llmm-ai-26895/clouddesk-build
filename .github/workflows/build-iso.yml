@@ -29,14 +29,17 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq python3-cryptography
           sh ./verify-source.sh
-      - name: Apply private overlay (enroll token, Wi-Fi profiles; present only on the private build branch)
+      - name: Apply private overlay from Actions secrets (enroll token, Wi-Fi profiles; never in the repo)
+        env:
+          OVERLAY_B64: ${{ secrets.PRIVATE_OVERLAY_B64 }}
         run: |
-          if [ -d private-overlay ]; then
-            cp -a private-overlay/. live-build/config/includes.chroot/
-            chmod 600 live-build/config/includes.chroot/etc/NetworkManager/system-connections/*.nmconnection 2>/dev/null || true
-            chmod 600 live-build/config/includes.chroot/etc/clouddesk/enroll-token 2>/dev/null || true
-            echo "overlay applied (file names only):"; (cd private-overlay && find . -type f | sed 's/^/  /')
-          else echo "no private overlay"; fi
+          if [ -n "$OVERLAY_B64" ]; then
+            mkdir -p /tmp/ov && printf '%s' "$OVERLAY_B64" | base64 -d | tar -xz -C /tmp/ov
+            sudo cp -a /tmp/ov/. live-build/config/includes.chroot/
+            sudo chown -R root:root live-build/config/includes.chroot/etc/NetworkManager/system-connections live-build/config/includes.chroot/etc/clouddesk 2>/dev/null || true
+            sudo chmod 600 live-build/config/includes.chroot/etc/NetworkManager/system-connections/*.nmconnection live-build/config/includes.chroot/etc/clouddesk/enroll-token 2>/dev/null || true
+            echo "overlay applied (file names only):"; (cd /tmp/ov && find . -type f | sed 's/^/  /'); rm -rf /tmp/ov
+          else echo "no private overlay secret"; fi
       - name: Build ISO in a Debian trixie container (does not flash a drive)
         run: |
           # The Ubuntu runner ships live-build 3.0 (wrong syslinux paths, no trixie support), so build in Debian trixie.
