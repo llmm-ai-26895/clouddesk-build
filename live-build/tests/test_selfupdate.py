@@ -104,9 +104,23 @@ class DownloadStageTests(unittest.TestCase):
     def test_full_cycle_with_fake_network(self):
         base = Path(tempfile.mkdtemp()); conf = base / "conf"; conf.mkdir(); (conf / "directory-url").write_text("https://raw.githubusercontent.com/x/y/main/directory.json\n"); (conf / "directory-root").write_text(b64pub(ROOT) + "\n"); (conf / "build-epoch").write_text(str(NOW - 10 ** 6))
         iso = base / "t.iso"; make_iso(iso); data = iso.read_bytes(); root = base / "images"
-        raw = envelope(payload(iso={"url": URL, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}))
+        seq = int(NOW - 10 ** 6) + 100   # epoch-convention seq: must clear the build-epoch floor
+        raw = envelope(payload(seq=seq, iso={"url": URL, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}))
         got = []; r = U.check_and_stage(conf_dir=str(conf), root=root, now=NOW, fetcher=lambda u: got.append(u) or raw, opener=FakeOpener(data), workdir=base / "work")
-        self.assertEqual(got, ["https://raw.githubusercontent.com/x/y/main/update.json"]); self.assertEqual(r["state"], "staged"); self.assertTrue((root / "12" / "vmlinuz").exists()); self.assertFalse(list((base / "work").glob("*.iso")))
+        self.assertEqual(got, ["https://raw.githubusercontent.com/x/y/main/update.json"]); self.assertEqual(r["state"], "staged"); self.assertTrue((root / str(seq) / "vmlinuz").exists()); self.assertFalse(list((base / "work").glob("*.iso")))
         r2 = U.check_and_stage(conf_dir=str(conf), root=root, now=NOW, fetcher=lambda u: raw, opener=FakeOpener(b"")); self.assertEqual(r2["state"], "staged")   # same seq: nothing downloaded again
-        bad = envelope(payload(), key=OTHER)
+        bad = envelope(payload(seq=seq), key=OTHER)
         with self.assertRaises(U.UpdateError): U.check_and_stage(conf_dir=str(conf), root=root, now=NOW, fetcher=lambda u: bad, opener=FakeOpener(b""))
+    def test_build_epoch_floor_on_fresh_state(self):
+        # Build-4 rollback floor (cyber 2026-12-10): on a fresh partition (no state.json) a manifest signed BEFORE
+        # the running build's epoch is refused as rollback; one signed after clears the floor and reaches download.
+        base = Path(tempfile.mkdtemp()); conf = base / "conf"; conf.mkdir()
+        (conf / "directory-url").write_text("https://raw.githubusercontent.com/x/y/main/directory.json\n"); (conf / "directory-root").write_text(b64pub(ROOT) + "\n"); (conf / "build-epoch").write_text(str(NOW - 100))
+        root = base / "images"
+        old = envelope(payload(seq=int(NOW - 100) - 60))   # signed 60 s before this build
+        with self.assertRaises(U.UpdateError) as c: U.check_and_stage(conf_dir=str(conf), root=root, now=NOW, fetcher=lambda u: old, opener=FakeOpener(b""))
+        self.assertEqual(c.exception.code, "rollback")
+        new = envelope(payload(seq=int(NOW - 100) + 60))   # signed 60 s after this build: passes verify, fails only the fake download
+        with self.assertRaises(U.UpdateError) as c: U.check_and_stage(conf_dir=str(conf), root=root, now=NOW, fetcher=lambda u: new, opener=FakeOpener(b""), workdir=base / "work")
+        self.assertEqual(c.exception.code, "hash")
+        self.assertEqual(U.state(root)["last_applied_seq"], 0)   # the floor is never persisted

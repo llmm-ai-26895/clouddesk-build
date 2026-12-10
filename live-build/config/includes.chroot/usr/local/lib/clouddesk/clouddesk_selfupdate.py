@@ -280,6 +280,11 @@ def check_and_stage(conf_dir="/etc/clouddesk", root: Path | None = None, now: fl
     try: url, rootkey, be = dirmod.load_config(conf_dir)
     except dirmod.DirectoryError: raise UpdateError("format") from None
     now = time.time() if now is None else now; st = state(root)
+    # Fresh-persistence rollback floor (build 4, cyber 2026-12-10): a manifest seq is UTC epoch seconds at signing
+    # (update_sign.py --seq auto), so the running build's epoch is a lower bound no legitimate future manifest can
+    # undercut. Without it a wiped partition starts at 0 and would accept a manifest signed before this build.
+    # In memory only, never persisted. Applied ONLY here: the patch/changeset channels have no epoch-seq convention.
+    st["last_applied_seq"] = max(st.get("last_applied_seq", 0), int(be))
     try: raw = fetcher(update_url(url))
     except dirmod.DirectoryError: raise UpdateError("fetch") from None
     m = verify_manifest(raw, rootkey, now, be, st["last_applied_seq"], st.get("min_seq", 0))
