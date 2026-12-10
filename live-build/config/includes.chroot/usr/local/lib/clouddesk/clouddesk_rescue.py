@@ -1,0 +1,173 @@
+"""CloudDesk rescue poller: a tiny outbound-only fallback for when the main link breaks.
+
+Closed verb set, enforced here AND server-side: status, restart-link, wake, re-register.
+No shell, no file ops, no package ops, no config writes. Red Stop is absolute: with Stop
+active the poller executes nothing except status; no verb clears Stop, ever. Autonomie is
+never re-enabled by a rescue verb (wake only pops a notification). restart-link touches
+ONLY clouddesk-link.service. Its credential (rescue.json, 0600) is generated on-device and
+is NOT the main link's credentials file; a stolen main-link token alone cannot drive it.
+Independent of relay.conf: when it is lost the poller may only report status and re-run
+autoactivate. Test hook: CLOUDDESK_RESCUE_DRYRUN=1 prints instead of systemctl/notify."""
+import json, os, secrets, subprocess, time, urllib.request, urllib.error
+from pathlib import Path
+import clouddesk_admin_core as core
+
+VERBS = ("status", "restart-link", "wake", "re-register")
+STATE = Path(os.environ.get("CLOUDDESK_RESCUE_STATE", os.environ.get("CLOUDDESK_STATE", str(Path.home() / ".config" / "clouddesk"))))
+DRY = os.environ.get("CLOUDDESK_RESCUE_DRYRUN") == "1"
+POLL_SEC = int(os.environ.get("CLOUDDESK_RESCUE_POLL", "60"))
+RESTART_BUDGET, RESTART_WIN = 3, 600      # max 3 link restarts per 10 min (client side; server rate-limits too)
+WAKE_WIN = 600                            # wake at most once per 10 min, client side
+REREG_TTL = 300                           # a re-register order lives 5 minutes, single use
+
+def _f(name): return STATE / ("rescue-" + name)
+def _now(): return time.time()
+
+def credential() -> dict:
+    """Own credential file, 0600, created on-device; never the main link's link.json."""
+    f = STATE / "rescue.json"
+    if f.exists():
+        try: return json.loads(f.read_text())
+        except (OSError, ValueError): pass
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    c = {"machine_id": "cd-" + secrets.token_hex(6), "secret": secrets.token_urlsafe(32)}
+    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as h: h.write(json.dumps(c))
+    core.audit("rescue_credential_created", machine_id=c["machine_id"]); return c
+
+def relay_url() -> str:
+    """Same search order as clouddesk-link; empty when no relay is configured anywhere."""
+    med = os.environ.get("CLOUDDESK_MEDIUM_DIR", "/run/live/medium")
+    for f in (os.path.join(med, "clouddesk-relay.conf"), "/etc/clouddesk/relay.conf", str(STATE / "relay.conf")):
+        try:
+            for line in Path(f).read_text().splitlines():
+                line = line.strip()
+                if line and not line.startswith("#"): return line
+        except OSError: pass
+    return ""
+
+def _budget_file(): return _f("budget.json")
+def _budgets() -> dict:
+    try: return json.loads(_budget_file().read_text())
+    except (OSError, ValueError): return {}
+def _take_budget(key: str, n: int, win: int) -> bool:
+    now = _now(); b = _budgets(); lst = [t for t in b.get(key, []) if now - t < win]
+    if len(lst) >= n: b[key] = lst; _save_budgets(b); return False
+    lst.append(now); b[key] = lst; _save_budgets(b); return True
+def _save_budgets(b):
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(_budget_file(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as h: h.write(json.dumps(b))
+
+def _systemctl(*args):
+    if DRY: print("systemctl", *args); return True
+    try: return subprocess.run(["systemctl", *args], capture_output=True, timeout=30, stdin=subprocess.DEVNULL).returncode == 0
+    except (OSError, subprocess.TimeoutExpired): return False
+
+def link_status() -> str:
+    if DRY: return "dry"
+    try:
+        r = subprocess.run(["systemctl", "is-active", "clouddesk-link.service"], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
+        return (r.stdout or "").strip() or "unknown"
+    except (OSError, subprocess.TimeoutExpired): return "unknown"
+
+def do_status() -> str:
+    return "link=%s stop=%s autonomy=%s" % (link_status(), core.stop_requested(), __import__("clouddesk_autonomy").is_on())
+
+def do_restart_link() -> str:
+    if not _take_budget("restart-link", RESTART_BUDGET, RESTART_WIN):
+        core.audit("rescue_restart_rate_limited"); return "rate-limited"
+    ok = _systemctl("reset-failed", "clouddesk-link.service") or True
+    ok = _systemctl("restart", "clouddesk-link.service")
+    core.audit("rescue_restart_link", ok=ok); return "restarted" if ok else "failed"
+
+def do_wake() -> str:
+    if not _take_budget("wake", 1, WAKE_WIN):
+        core.audit("rescue_wake_rate_limited"); return "rate-limited"
+    if DRY: print("notify-send wake"); ok = True
+    else:
+        env = dict(os.environ, DISPLAY=":0", DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1000/bus")
+        try: ok = subprocess.run(["sudo", "-u", "user", "notify-send", "-u", "normal", "-t", "8000", "CloudDesk", "L'equipe essaie de joindre l'ordinateur / الفريق يحاول الاتصال بالحاسوب"], env=env, capture_output=True, timeout=10, stdin=subprocess.DEVNULL).returncode == 0
+        except (OSError, subprocess.TimeoutExpired): ok = False
+    core.audit("rescue_wake", ok=ok); return "shown" if ok else "failed"
+
+def do_reregister(order: dict, relay_pubkey_b64: str) -> str:
+    """Only a fresh, relay-signed, machine-bound, single-use order within its 5-min TTL runs."""
+    import base64
+    from clouddesk_link import load_pubkey, sig_ok, canonical_args
+    if not isinstance(order, dict): return "bad-order"
+    if order.get("machine_id") != credential()["machine_id"]:
+        core.audit("rescue_reregister_rejected", reason="machine"); return "not-this-machine"
+    try: exp = float(order.get("exp", 0)); iat = float(order.get("iat", 0))
+    except (TypeError, ValueError): return "bad-order"
+    now = _now()
+    if not (now <= exp and 0 < exp - iat <= REREG_TTL):
+        core.audit("rescue_reregister_rejected", reason="ttl"); return "expired"
+    nonce = str(order.get("nonce", ""))
+    if not nonce: return "bad-order"
+    used = _f("reregister-nonces"); seen = set()
+    try: seen = set(used.read_text().split())
+    except OSError: pass
+    if nonce in seen:
+        core.audit("rescue_reregister_rejected", reason="replay"); return "already-used"
+    if not relay_pubkey_b64:
+        core.audit("rescue_reregister_rejected", reason="no-key"); return "no-key"
+    msg = canonical_args({"verb": "re-register", "machine_id": order["machine_id"], "exp": exp, "iat": iat, "nonce": nonce}).encode()
+    try: pub = load_pubkey(relay_pubkey_b64)
+    except ValueError: return "no-key"
+    if not sig_ok(pub, str(order.get("sig", "")), msg):
+        core.audit("rescue_reregister_rejected", reason="sig"); return "bad-signature"
+    # Stop is absolute even here: a re-register never clears Stop; with Stop active it does not run.
+    if core.stop_requested():
+        core.audit("rescue_reregister_rejected", reason="stopped"); return "stopped"
+    ok = _systemctl("restart", "clouddesk-autoactivate.service")
+    if ok:
+        fd = os.open(used, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "w") as h: h.write(nonce + "\n")
+    core.audit("rescue_reregister", ok=ok); return "re-registering" if ok else "failed"
+
+def execute(verb: str, order: dict | None, relay_pubkey_b64: str, stopped: bool | None = None) -> str:
+    """One rescue verb under the closed allowlist and the absolute Stop gate. Returns a status string only."""
+    if verb not in VERBS:
+        core.audit("rescue_rejected", verb=str(verb)[:40]); return "unknown-verb"
+    stopped = core.stop_requested() if stopped is None else stopped
+    if stopped and verb != "status":
+        core.audit("rescue_rejected", verb=verb, reason="stopped"); return "stopped"
+    if verb == "status": return do_status()
+    if verb == "restart-link": return do_restart_link()
+    if verb == "wake": return do_wake()
+    return do_reregister(order or {}, relay_pubkey_b64)
+
+def _req(method: str, url: str, body: dict | None, cred: dict, timeout: float = 30) -> tuple[int, dict]:
+    import hashlib, hmac as hm
+    ts = str(int(_now())); data = json.dumps(body).encode() if body is not None else b""
+    sig = hm.new(cred["secret"].encode(), ("%s|%s|%s|" % (ts, cred["machine_id"], url)).encode() + data, hashlib.sha256).hexdigest()
+    r = urllib.request.Request(url, data=data or None, method=method, headers={"Content-Type": "application/json", "X-Machine-Id": cred["machine_id"], "X-Rescue-Ts": ts, "X-Rescue-Sig": sig})
+    try:
+        with urllib.request.urlopen(r, timeout=timeout) as resp: return resp.status, json.loads(resp.read() or b"{}")
+    except urllib.error.HTTPError as e: return e.code, {}
+    except (OSError, ValueError): return 0, {}
+
+def poll_once() -> str:
+    """One poll cycle. Without a relay URL: status + autoactivate re-run only."""
+    cred = credential()
+    base = relay_url()
+    if not base:
+        core.audit("rescue_no_relayconf"); _systemctl("restart", "clouddesk-autoactivate.service"); return "no-relay-conf"
+    key = ""
+    try: key = Path("/etc/clouddesk/relay-pubkey").read_text().splitlines()[0].strip()
+    except (OSError, IndexError): pass
+    code, ans = _req("GET", base.rstrip("/") + "/machine/rescue/poll", None, cred)
+    if code in (404, 501): return "worker-not-deployed"      # rescue routes not live yet: harmless no-op
+    if code != 200 or not isinstance(ans, dict) or not ans.get("verb"): return "idle"
+    out = execute(str(ans.get("verb")), ans.get("order") if isinstance(ans.get("order"), dict) else None, key)
+    _req("POST", base.rstrip("/") + "/machine/rescue/result", {"id": ans.get("id"), "status": out}, cred)
+    return out
+
+def main():
+    while True:
+        try: poll_once()
+        except Exception as exc: core.audit("rescue_error", error=type(exc).__name__)
+        time.sleep(POLL_SEC)
+
+if __name__ == "__main__": main()

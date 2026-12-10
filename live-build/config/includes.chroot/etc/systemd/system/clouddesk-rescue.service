@@ -1,0 +1,12 @@
+[Unit]
+Description=CloudDesk rescue poller (outbound-only, closed verb set)
+After=clouddesk-link.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/clouddesk-run clouddesk_rescue.py
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
