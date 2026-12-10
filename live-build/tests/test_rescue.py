@@ -75,6 +75,22 @@ class RescueTests(unittest.TestCase):
     def test_reregister_never_runs_under_stop_even_with_valid_order(self):
         mid = R.credential()["machine_id"]; good, pub = self._order(mid, nonce="stopnonce")
         self.assertEqual(R.execute("re-register", good, pub, stopped=True), "stopped")
+    def test_shipped_unit_pins_state_dirs(self):
+        unit = (Path(__file__).resolve().parents[1] / "config/includes.chroot/etc/systemd/system/clouddesk-rescue.service").read_text()
+        self.assertIn("Environment=CLOUDDESK_STATE=/home/user/.config/clouddesk", unit)
+        self.assertIn("Environment=CLOUDDESK_RESCUE_STATE=/var/lib/clouddesk-rescue", unit)
+    def test_no_relayconf_under_stop_does_not_restart_anything(self):
+        os.environ["CLOUDDESK_MEDIUM_DIR"] = str(Path(TMP) / "no-medium-2")
+        calls = []
+        orig_sys, orig_state = R._systemctl, core.STATE
+        try:
+            core.STATE = Path(TMP); self.stop(True)
+            R._systemctl = lambda *a, **k: calls.append(a) or True
+            self.assertEqual(R.poll_once(), "no-relay-conf")
+            self.assertEqual(calls, [])
+        finally:
+            R._systemctl = orig_sys; core.STATE = orig_state; self.stop(False)
+            os.environ.pop("CLOUDDESK_MEDIUM_DIR", None)
     def test_no_relayconf_reports_and_reactivates_only(self):
         os.environ["CLOUDDESK_MEDIUM_DIR"] = str(Path(TMP) / "no-medium")
         try: self.assertEqual(R.poll_once(), "no-relay-conf")

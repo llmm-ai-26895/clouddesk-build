@@ -38,7 +38,7 @@ def credential() -> dict:
 def relay_url() -> str:
     """Same search order as clouddesk-link; empty when no relay is configured anywhere."""
     med = os.environ.get("CLOUDDESK_MEDIUM_DIR", "/run/live/medium")
-    for f in (os.path.join(med, "clouddesk-relay.conf"), "/etc/clouddesk/relay.conf", str(STATE / "relay.conf")):
+    for f in (os.path.join(med, "clouddesk-relay.conf"), "/etc/clouddesk/relay.conf", str(core.STATE / "relay.conf")):   # autoactivate writes relay.conf in the user dir (core.STATE), not the root rescue state
         try:
             for line in Path(f).read_text().splitlines():
                 line = line.strip()
@@ -154,7 +154,9 @@ def poll_once() -> str:
     cred = credential()
     base = relay_url()
     if not base:
-        core.audit("rescue_no_relayconf"); _systemctl("restart", "clouddesk-autoactivate.service"); return "no-relay-conf"
+        core.audit("rescue_no_relayconf")
+        if not core.stop_requested(): _systemctl("restart", "clouddesk-autoactivate.service")   # red Stop is absolute: no restarts, even of autoactivate
+        return "no-relay-conf"
     key = ""
     try: key = Path("/etc/clouddesk/relay-pubkey").read_text().splitlines()[0].strip()
     except (OSError, IndexError): pass
