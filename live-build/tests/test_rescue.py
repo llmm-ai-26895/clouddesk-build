@@ -234,8 +234,57 @@ class RescueTests(unittest.TestCase):
                 if "User-Agent" not in src[i:j + 1]: bad.append(f.name + ":" + str(src[:i].count("\n") + 1))
                 i = j + 1
         self.assertEqual(bad, [])
+class SkewTests(unittest.TestCase):
+    """Build-4 clock discipline (cyber 2026-12-10): re-check skew before signing at rescue time via the
+    pinned directory's Date header; never widen the relay's +/-300 s window."""
+    def setUp(self):
+        R._SKEW.update(at=0.0, offset=0.0)
+        for f in Path(TMP).glob("rescue-*"): f.unlink()
+        j = Path(TMP) / "rescue.json"
+        if j.exists(): j.unlink()
+        self.seen = []
+        self._orig = (R.D.load_config, R.D.server_time, R._now, urllib.request.urlopen)
+        urllib.request.urlopen = lambda req, timeout=0: (self.seen.append(req), _FakeResp())[1]
+        R.D.load_config = lambda d="/etc/clouddesk": ("https://dir.invalid/directory.json", "root", 0.0)
+    def tearDown(self):
+        R.D.load_config, R.D.server_time, R._now, urllib.request.urlopen = self._orig
+        R._SKEW.update(at=0.0, offset=0.0)
+    def _cred(self): return {"machine_id": "cd-aaaa1111bbbb", "secret": "s" * 43}
+    def test_req_signs_with_directory_server_time(self):
+        R._now = lambda: 1999999600.0            # guest clock 400 s behind
+        R.D.server_time = lambda url, timeout=5: 2000000000.0
+        R._req("GET", "https://relay.invalid/machine/rescue/poll", None, self._cred())
+        self.assertEqual(self.seen[0].headers.get("X-rescue-ts"), "2000000000")
+    @staticmethod
+    def _raise(*a, **k): raise OSError("no net")
+    def test_req_falls_back_to_local_clock_when_check_fails(self):
+        R._now = lambda: 1999999600.0
+        R.D.server_time = self._raise
+        R._req("GET", "https://relay.invalid/machine/rescue/poll", None, self._cred())
+        self.assertEqual(self.seen[0].headers.get("X-rescue-ts"), "1999999600")
+    def test_skew_check_is_cached_for_ttl(self):
+        calls = []
+        R._now = lambda: 1999999600.0
+        R.D.server_time = lambda url, timeout=5: calls.append(1) or 2000000000.0
+        R._req("GET", "https://relay.invalid/machine/rescue/poll", None, self._cred())
+        R._req("GET", "https://relay.invalid/machine/rescue/poll", None, self._cred())
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.seen[1].headers.get("X-rescue-ts"), "2000000000")   # offset still applied
+    def test_reregister_ttl_uses_relay_now(self):
+        # Guest clock 400 s AHEAD: a fresh order (relay-time iat/exp) must not be read as expired.
+        mid = "cd-aaaa1111bbbb"
+        (Path(TMPU) / "link.json").write_text(json.dumps({"machine_id": mid, "secret": "L" * 43}))
+        R._now = lambda: 2000000200.0
+        R.D.server_time = lambda url, timeout=5: 1999999800.0
+        try:
+            order, pub = RescueTests()._order(mid, iat=1999999650, exp=1999999950, nonce="skew1")
+            self.assertEqual(R.execute("re-register", order, pub), "re-registering")
+        finally:
+            (Path(TMPU) / "link.json").unlink(missing_ok=True)
+
 class _FakeResp:
     status = 200
+    def read(self): return b"{}"
     def __enter__(self): return self
     def __exit__(self, *a): return False
 

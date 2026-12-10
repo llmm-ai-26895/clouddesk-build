@@ -29,6 +29,23 @@ RESTART_BUDGET, RESTART_WIN = 3, 600      # max 3 link restarts per 10 min (clie
 WAKE_WIN = 600                            # wake at most once per 10 min, client side
 REREG_TTL = 300                           # a re-register order lives 5 minutes, single use
 ANNOUNCE_BUDGET, ANNOUNCE_WIN = 3, 3600   # key announce: a few tries per hour (failed announces back off)
+SKEW_TTL = 600                            # re-check the clock against the directory's Date header at most every 10 min
+_SKEW = {"at": 0.0, "offset": 0.0}
+
+def _relay_now() -> float:
+    """Local time corrected by the pinned directory's Date header (TLS-authenticated, no machine info
+    sent). The relay's +/-300 s window on X-Rescue-Ts and on re-register order TTLs cannot be tripped
+    by guest clock drift (seen live: ~4 min drift returning after an NTP sync). Falls back to local
+    time when the check fails - a dead network breaks the relay path anyway."""
+    now = _now()
+    if now - _SKEW["at"] < SKEW_TTL: return now + _SKEW["offset"]
+    try:
+        url, _, _ = D.load_config("/etc/clouddesk")
+        st = D.server_time(url, timeout=5)
+        _SKEW.update(at=now, offset=st - now); return st
+    except Exception:
+        _SKEW["at"] = now   # don't hammer on failure; keep the last known offset
+        return now + _SKEW["offset"]
 
 def _f(name): return STATE / ("rescue-" + name)
 def _now(): return time.time()
@@ -144,7 +161,7 @@ def do_reregister(order: dict, relay_pubkey_b64: str) -> str:
         core.audit("rescue_reregister_rejected", reason="machine"); return "not-this-machine"
     try: exp = int(order.get("exp", 0)); iat = int(order.get("iat", 0))
     except (TypeError, ValueError): return "bad-order"
-    now = _now()
+    now = _relay_now()   # order TTL is relay-clock business: a drifted guest clock must not reject a fresh order
     if not (now <= exp and 0 < exp - iat <= REREG_TTL):
         core.audit("rescue_reregister_rejected", reason="ttl"); return "expired"
     nonce = str(order.get("nonce", ""))
@@ -184,7 +201,7 @@ def execute(verb: str, order: dict | None, relay_pubkey_b64: str, stopped: bool 
 
 def _req(method: str, url: str, body: dict | None, cred: dict, timeout: float = 30) -> tuple[int, dict]:
     import hashlib, hmac as hm
-    ts = str(int(_now())); data = json.dumps(body).encode() if body is not None else b""
+    ts = str(int(_relay_now())); data = json.dumps(body).encode() if body is not None else b""
     pu = urllib.parse.urlsplit(url); target = pu.path + ("?" + pu.query if pu.query else "")
     sig = hm.new(cred["secret"].encode(), ("%s|%s|%s|" % (ts, cred["machine_id"], target)).encode() + data, hashlib.sha256).hexdigest()
     r = urllib.request.Request(url, data=data or None, method=method, headers={"Content-Type": "application/json", "X-Machine-Id": cred["machine_id"], "X-Rescue-Ts": ts, "X-Rescue-Sig": sig, "User-Agent": "clouddesk-rescue/1.0"})
