@@ -12,7 +12,7 @@ ROOT = Ed25519PrivateKey.generate(); OTHER = Ed25519PrivateKey.generate()
 def b64pub(k): return base64.b64encode(k.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
 NOW = 1800000000.0
 def iso_ts(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
-URL = "https://github.com/llmm-ai-26895/clouddesk-build/releases/download/v10/clouddesk-10.iso"
+URL = "https://s3.us-east-005.backblazeb2.com/clouddesk-iso-deliver-26895/clouddesk-10.iso?X-Amz-Signature=" + "a" * 64
 def payload(**kw):
     p = {"product": "clouddesk", "version": "build10", "seq": 12, "issued_at": iso_ts(NOW - 100), "expires_at": iso_ts(NOW + 86400), "min_seq": 9, "iso": {"url": URL, "sha256": "a" * 64, "size": 1000}, "notes": "n"}
     p.update(kw); return p
@@ -44,7 +44,8 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(check(envelope(payload(iso={"url": b2, "sha256": "a" * 64, "size": 1000})))["url"], b2)
     def test_bad_iso_urls(self):
         for u in ("http://github.com/llmm-ai-26895/clouddesk-build/releases/download/v/a.iso", "https://evil.example/llmm-ai-26895/clouddesk-build/releases/download/v/a.iso",
-                  "https://github.com/other/repo/releases/download/v/a.iso", URL + "?x=1", "https://user@github.com/llmm-ai-26895/clouddesk-build/releases/download/v/a.iso", "https://github.com/llmm-ai-26895/clouddesk-build/releases/download/v/a.exe"):
+                  "https://github.com/llmm-ai-26895/clouddesk-build/releases/download/v/a.iso",
+                  "https://github.com/other/repo/releases/download/v/a.iso", "https://user@github.com/llmm-ai-26895/clouddesk-build/releases/download/v/a.iso", "https://github.com/llmm-ai-26895/clouddesk-build/releases/download/v/a.exe"):
             self.assertEqual(self.code(envelope(payload(iso={"url": u, "sha256": "a" * 64, "size": 1000}))), "url", u)
         for u in ("https://s3.us-east-005.backblazeb2.com/other-bucket/x.iso", "https://not-b2.backblazeb2.com/clouddesk-iso-deliver-26895/x.iso",
                   "https://s3.us-east-005.backblazeb2.com/clouddesk-iso-deliver-26895/x.exe", "http://s3.us-east-005.backblazeb2.com/clouddesk-iso-deliver-26895/x.iso",
