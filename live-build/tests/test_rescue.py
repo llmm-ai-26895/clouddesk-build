@@ -27,11 +27,22 @@ class RescueTests(unittest.TestCase):
         self.assertEqual(R.execute("fs_read", None, ""), "unknown-verb")
         self.assertEqual(R.execute("apt_install", None, ""), "unknown-verb")
     def test_stop_blocks_everything_except_status(self):
-        self.stop(True)
-        self.assertEqual(R.execute("restart-link", None, ""), "stopped")
-        self.assertEqual(R.execute("wake", None, ""), "stopped")
-        self.assertEqual(R.execute("re-register", {"machine_id": "x"}, ""), "stopped")
+        # stopped= is passed explicitly: under unittest discover every test module shares one process,
+        # so core.STATE (captured at import) may belong to another module's tempdir.
+        self.assertEqual(R.execute("restart-link", None, "", stopped=True), "stopped")
+        self.assertEqual(R.execute("wake", None, "", stopped=True), "stopped")
+        self.assertEqual(R.execute("re-register", {"machine_id": "x"}, "", stopped=True), "stopped")
         self.assertIn("link=", R.execute("status", None, ""))
+    def test_stop_file_blocks_restart(self):
+        self.stop(True)
+        import clouddesk_admin_core as c
+        orig = c.STATE
+        try:
+            c.STATE = Path(TMP)
+            self.assertEqual(R.execute("restart-link", None, ""), "stopped")
+        finally:
+            c.STATE = orig
+            self.stop(False)
     def test_restart_link_touches_only_link_service_and_is_rate_limited(self):
         outs = [R.execute("restart-link", None, "") for _ in range(4)]
         self.assertEqual(outs[:3], ["restarted"] * 3); self.assertEqual(outs[3], "rate-limited")
@@ -63,8 +74,7 @@ class RescueTests(unittest.TestCase):
         self.assertEqual(R.execute("re-register", good, pub), "already-used")
     def test_reregister_never_runs_under_stop_even_with_valid_order(self):
         mid = R.credential()["machine_id"]; good, pub = self._order(mid, nonce="stopnonce")
-        self.stop(True)
-        self.assertEqual(R.execute("re-register", good, pub), "stopped")
+        self.assertEqual(R.execute("re-register", good, pub, stopped=True), "stopped")
     def test_no_relayconf_reports_and_reactivates_only(self):
         os.environ["CLOUDDESK_MEDIUM_DIR"] = str(Path(TMP) / "no-medium")
         try: self.assertEqual(R.poll_once(), "no-relay-conf")

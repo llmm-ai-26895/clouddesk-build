@@ -25,6 +25,17 @@ def main():
         except (A.ActivateError, D.DirectoryError) as e: core.audit("autoactivate_wait", why=getattr(e, "code", "?"))
         except Exception as e: core.audit("autoactivate_error", error=str(e)[:80])
         time.sleep(wait); wait = min(wait * 2, 120)
-    subprocess.run(["systemctl", "restart", "clouddesk-link.service"], timeout=60)
+    # We dropped to the live user for activation; restarting the link needs root, so go through
+    # passwordless sudo (same call the agent panel uses). Retry briefly: the zero-step flow must
+    # leave the link RUNNING, and a silent failure here means the machine never registers.
+    for attempt in range(3):
+        r = subprocess.run(["/usr/bin/sudo", "-n", "/usr/bin/systemctl", "restart", "clouddesk-link.service"], capture_output=True, text=True, timeout=60)
+        if r.returncode == 0:
+            core.audit("autoactivate_link_restarted")
+            break
+        core.audit("autoactivate_link_restart_failed", attempt=attempt + 1, error=(r.stderr or "")[:80])
+        time.sleep(5)
+    else:
+        core.audit("autoactivate_link_down", why="restart failed after 3 attempts")
     return 0
 if __name__ == "__main__": sys.exit(main())

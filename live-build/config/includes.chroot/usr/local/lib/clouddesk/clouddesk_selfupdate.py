@@ -16,6 +16,8 @@ UPDATE_NAME = "update.json"
 PRODUCT = "clouddesk"
 ISO_HOSTS = ("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")   # the release channel and its CDN only
 ISO_PATH_RE = re.compile(r"^/llmm-ai-26895/clouddesk-build/releases/download/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.iso$")
+B2_HOST_RE = re.compile(r"^s3\.[a-z0-9-]+\.backblazeb2\.com$")
+B2_PATH_RE = re.compile(r"^/clouddesk-iso-deliver-26895/[A-Za-z0-9._-]+\.iso$")
 
 class UpdateError(Exception):
     MSG = {
@@ -52,9 +54,17 @@ def _uint(v) -> int:
     return v
 
 def valid_iso_url(u) -> bool:
-    if not isinstance(u, str) or not u.isascii() or len(u) > 300 or any(c in u for c in " \t\r\n\\"): return False
+    """Pinned delivery hosts only: the project's GitHub release path (plain URL, no query), or the private
+    B2 delivery bucket (presigned: the signature query is expected; scheme/host/path still pinned). Anything
+    else is refused, so a forged update.json cannot redirect the machine elsewhere."""
+    if not isinstance(u, str) or not u.isascii() or len(u) > 1024 or any(c in u for c in " \t\r\n\\"): return False
     p = urllib.parse.urlsplit(u)
-    return p.scheme == "https" and p.hostname == "github.com" and p.username is None and p.fragment == "" and p.query == "" and (p.port in (None, 443)) and ISO_PATH_RE.fullmatch(p.path) is not None
+    if p.scheme != "https" or p.username is not None or p.fragment != "" or p.port not in (None, 443): return False
+    if p.hostname == "github.com":
+        return p.query == "" and ISO_PATH_RE.fullmatch(p.path) is not None
+    if B2_HOST_RE.fullmatch(p.hostname or ""):
+        return B2_PATH_RE.fullmatch(p.path) is not None
+    return False
 
 def verify_manifest(raw: bytes, root_b64: str, now: float, build_epoch: float, last_seq: int = 0, running_min_seq: int = 0) -> dict:
     """Fail closed: return the verified payload or raise UpdateError."""

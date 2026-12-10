@@ -102,9 +102,12 @@ def chat_outbox_add(text):
     with open(d/"chat-outbox.jsonl","a",encoding="utf-8") as f: f.write(json.dumps({"t":time.time(),"text":text[:500]},ensure_ascii=False)+"\n")
 
 VOICE_MAX=300*1024
-def voice_enabled():
-    try: return "voice=1" in Path("/etc/clouddesk/features").read_text().split()
+def voice_enabled(features_path: str = "/etc/clouddesk/features"):
+    """True only on a voice=1 token on a NON-COMMENT line. The shipped features file documents the flag in
+    its comment, so a naive whole-file token search would turn voice on when it is off."""
+    try: lines = Path(features_path).read_text().splitlines()
     except OSError: return False
+    return any("voice=1" in l.split() for l in (l.strip() for l in lines) if l and not l.startswith("#"))
 def chat_outbox_add_voice(b64,mime):
     import base64,binascii
     if not voice_enabled(): return 503,{"ok":False,"error":"voice off"}

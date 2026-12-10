@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+export PYTHONPATH="$ROOT/live-build/config/includes.chroot/usr/local/lib/clouddesk:$ROOT/live-build/config/includes.chroot/usr/lib/python3/dist-packages${PYTHONPATH:+:$PYTHONPATH}"
 python3 -m unittest discover -s "$ROOT/live-build/tests" -v
 sh -n "$ROOT/live-build/build-iso.sh"
 python3 - "$ROOT" <<'PY'

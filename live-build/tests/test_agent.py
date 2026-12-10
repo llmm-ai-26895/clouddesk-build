@@ -95,10 +95,23 @@ class SourceProfileTests(unittest.TestCase):
         self.assertNotIn("localStorage",page)
         self.assertIn("Aucun fichier n’a été créé sur le disque",page)
 
+    def test_voice_flag_ignores_comment_lines(self):
+        import tempfile
+        from clouddesk_agent import voice_enabled
+        d = tempfile.mkdtemp()
+        f = Path(d) / "features"
+        f.write_text("# feature flags. voice=1 turns the mic button on (off until approved).\nvoice=0\n")
+        self.assertFalse(voice_enabled(str(f)))
+        f.write_text("# comment mentioning voice=1\nvoice=1\n")
+        self.assertTrue(voice_enabled(str(f)))
+        f.write_text("# voice=1 only in a comment, no real flag\n")
+        self.assertFalse(voice_enabled(str(f)))
+        self.assertFalse(voice_enabled(str(f) + ".missing"))
+
     def test_documented_test_count_matches_suite(self):
         base=Path(__file__).resolve().parents[1]
         count=sum(len(re.findall(r"^\s*def test_",p.read_text(),re.M)) for p in (base/"tests").glob("test_*.py"))
-        self.assertEqual(count,553)
+        self.assertEqual(count,556)
         for name in ("README.md","VERIFICATION.md"):
             self.assertIn(f"{count} tests unitaires",(base.parent/name).read_text(encoding="utf-8"))
 

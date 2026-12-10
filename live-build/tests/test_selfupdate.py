@@ -39,9 +39,16 @@ class ManifestTests(unittest.TestCase):
     def test_expired_and_clock(self):
         self.assertEqual(self.code(envelope(payload(expires_at=iso_ts(NOW - 5)))), "expired"); self.assertEqual(self.code(envelope(payload()), build_epoch=NOW + 5), "clock")
         self.assertEqual(self.code(envelope(payload(issued_at=iso_ts(NOW + 4000), expires_at=iso_ts(NOW + 9000)))), "clock")
+    def test_good_b2_iso_url(self):
+        b2 = "https://s3.us-east-005.backblazeb2.com/clouddesk-iso-deliver-26895/clouddesk-v11.iso?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=abc"
+        self.assertEqual(check(envelope(payload(iso={"url": b2, "sha256": "a" * 64, "size": 1000})))["url"], b2)
     def test_bad_iso_urls(self):
         for u in ("http://github.com/llmm-ai-26895/clouddesk-build/releases/download/v/a.iso", "https://evil.example/llmm-ai-26895/clouddesk-build/releases/download/v/a.iso",
                   "https://github.com/other/repo/releases/download/v/a.iso", URL + "?x=1", "https://user@github.com/llmm-ai-26895/clouddesk-build/releases/download/v/a.iso", "https://github.com/llmm-ai-26895/clouddesk-build/releases/download/v/a.exe"):
+            self.assertEqual(self.code(envelope(payload(iso={"url": u, "sha256": "a" * 64, "size": 1000}))), "url", u)
+        for u in ("https://s3.us-east-005.backblazeb2.com/other-bucket/x.iso", "https://not-b2.backblazeb2.com/clouddesk-iso-deliver-26895/x.iso",
+                  "https://s3.us-east-005.backblazeb2.com/clouddesk-iso-deliver-26895/x.exe", "http://s3.us-east-005.backblazeb2.com/clouddesk-iso-deliver-26895/x.iso",
+                  "https://user@s3.us-east-005.backblazeb2.com/clouddesk-iso-deliver-26895/x.iso", "https://s3.us-east-005.backblazeb2.com/clouddesk-iso-deliver-26895/x.iso#frag"):
             self.assertEqual(self.code(envelope(payload(iso={"url": u, "sha256": "a" * 64, "size": 1000}))), "url", u)
     def test_bad_fields(self):
         for kw in ({"seq": True}, {"seq": -1}, {"seq": "12"}, {"product": "x"}, {"iso": {"url": URL, "sha256": "A" * 64, "size": 1000}}, {"iso": {"url": URL, "sha256": "a" * 64, "size": 0}}, {"iso": {"url": URL, "sha256": "a" * 64, "size": 4 * 1024 ** 3}}):
