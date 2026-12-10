@@ -50,16 +50,19 @@ def write_code(state_dir: Path, code: str) -> None:
     with os.fdopen(fd, "w") as h: h.write(code + "\n")
     os.replace(tmp, state_dir / "activation-code")
 
-def activate(state_dir: Path, conf_dir="/etc/clouddesk", net_ok=lambda: True, fetcher=D.fetch, prover=relay_proves_identity, audit=lambda *a, **k: None, now=None, code: str = "") -> dict:
+def activate(state_dir: Path, conf_dir="/etc/clouddesk", net_ok=lambda: True, fetcher=D.fetch, prover=relay_proves_identity, audit=lambda *a, **k: None, now=None, code: str = "", enroll: bool = False) -> dict:
     """Return {"relay_host", "seq"} or raise DirectoryError / ActivateError (each with fr/ar). Writes relay.conf and the one-shot code file only after everything verified."""
     code = str(code or "").strip()
-    if not (len(code) == 8 and code.isascii() and code.isdigit()): audit("activate", result="code"); raise ActivateError("code")
+    if enroll and not code: pass   # automatic first-boot path: the link sends the baked enrollment token (see clouddesk_link._enroll); no code is written
+    elif not (len(code) == 8 and code.isascii() and code.isdigit()): audit("activate", result="code"); raise ActivateError("code")
     if not net_ok(): audit("activate", result="net"); raise ActivateError("net")
     pub = _first(Path(conf_dir) / "relay-pubkey")
     if not pub: audit("activate", result="nokey"); raise ActivateError("nokey")
     try: d = D.resolve(state_dir, conf_dir, now=now, fetcher=fetcher)
     except D.DirectoryError as e: audit("activate", result="directory:" + e.code); raise
     if not prover(d["relay_url"], pub): audit("activate", result="hello", seq=d["seq"]); raise ActivateError("hello")
-    try: write_conf(state_dir, d["relay_url"]); write_code(state_dir, code)
+    try:
+        write_conf(state_dir, d["relay_url"])
+        if code: write_code(state_dir, code)
     except OSError: audit("activate", result="write", seq=d["seq"]); raise ActivateError("write") from None
     audit("activate", result="ok", seq=d["seq"]); return {"relay_host": d["relay_url"].split("//", 1)[1].split("/")[0], "seq": d["seq"]}

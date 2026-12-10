@@ -1,0 +1,30 @@
+#!/usr/bin/python3
+"""First-boot automatic activation (root service). When an enrollment token is baked in and this computer has no relay address yet, it waits for the internet,
+resolves the signed directory, checks the relay proves its identity (pinned key), writes relay.conf for the live user and starts the link.
+The link then sends the enrollment token; the relay holds the machine pending until the owner confirms on WhatsApp. No code, no click. Does nothing when a relay is already configured, in safe mode, or without a token."""
+import os, subprocess, sys, time, pwd
+sys.path.insert(0, "/usr/local/lib/clouddesk")
+HOME = "/home/user"; STATE = HOME + "/.config/clouddesk"
+def has_conf():
+    for f in ("/etc/clouddesk/relay.conf", STATE + "/relay.conf", "/run/live/medium/clouddesk-relay.conf"):
+        try:
+            if any(l.strip() and not l.startswith("#") for l in open(f)): return True
+        except OSError: pass
+    return False
+def main():
+    if "clouddesk.safe" in open("/proc/cmdline").read(): return 0
+    if not os.path.exists("/etc/clouddesk/enroll-token") or has_conf(): return 0
+    pw = pwd.getpwnam("user"); os.setgid(pw.pw_gid); os.setuid(pw.pw_uid)
+    os.environ.update(HOME=HOME, CLOUDDESK_STATE=STATE)
+    import clouddesk_activate as A, clouddesk_directory as D, clouddesk_admin_core as core
+    wait = 10
+    while not has_conf():
+        try:
+            A.activate(__import__("pathlib").Path(STATE), net_ok=lambda: subprocess.run(["ping", "-n", "-q", "-c", "1", "-W", "2", "1.1.1.1"], capture_output=True).returncode == 0, audit=core.audit, enroll=True)
+            break
+        except (A.ActivateError, D.DirectoryError) as e: core.audit("autoactivate_wait", why=getattr(e, "code", "?"))
+        except Exception as e: core.audit("autoactivate_error", error=str(e)[:80])
+        time.sleep(wait); wait = min(wait * 2, 120)
+    subprocess.run(["systemctl", "restart", "clouddesk-link.service"], timeout=60)
+    return 0
+if __name__ == "__main__": sys.exit(main())

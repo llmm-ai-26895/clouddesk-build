@@ -35,6 +35,7 @@ rm -f "$SW/clouddesk-update-boot.service"; ln -s ../clouddesk-update-boot.servic
 rm -f "$SW/clouddesk-changeset-boot.service"; ln -s ../clouddesk-changeset-boot.service "$SW/clouddesk-changeset-boot.service"
 rm -f "$SW/clouddesk-netwatch.service"; ln -s ../clouddesk-netwatch.service "$SW/clouddesk-netwatch.service"
 rm -f "$SW/clouddesk-media-init.service"; ln -s ../clouddesk-media-init.service "$SW/clouddesk-media-init.service"
+rm -f "$SW/clouddesk-autoactivate.service"; ln -s ../clouddesk-autoactivate.service "$SW/clouddesk-autoactivate.service"
 mkdir -p "$UW"
 if [ -f "$WORK/config/includes.chroot/etc/systemd/user/clouddesk-nolock.service" ]; then rm -f "$UW/clouddesk-nolock.service"; ln -s ../clouddesk-nolock.service "$UW/clouddesk-nolock.service"; fi
 cd "$WORK"

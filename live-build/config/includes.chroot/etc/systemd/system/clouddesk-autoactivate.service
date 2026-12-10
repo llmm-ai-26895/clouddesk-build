@@ -1,0 +1,13 @@
+[Unit]
+Description=CloudDesk: first-boot automatic activation (waits for internet, then links with the baked enrollment token)
+After=network-online.target live-config.service clouddesk-link.service
+Wants=network-online.target
+ConditionPathExists=/etc/clouddesk/enroll-token
+ConditionKernelCommandLine=!clouddesk.safe
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/clouddesk-autoactivate
+Restart=on-failure
+RestartSec=30
+[Install]
+WantedBy=multi-user.target
