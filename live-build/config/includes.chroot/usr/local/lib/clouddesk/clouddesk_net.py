@@ -9,7 +9,8 @@ import clouddesk_admin_core as core
 SYS = Path(os.environ.get("CLOUDDESK_SYSFS", "/sys"))
 MIN_INTERVAL = 30
 REPROBE_WAIT = 2
-ANCHOR_PING = ("1.1.1.1", "9.9.9.9")                 # fixed in code, never from the agent
+ANCHOR_PING = ("1.1.1.1", "9.9.9.9")                 # fixed in code, never from the agent; ICMP is the FALLBACK signal
+CONF_DIR = os.environ.get("CLOUDDESK_CONF_DIR", "/etc/clouddesk")
 DNS_RESOLVERS = ("1.1.1.1", "9.9.9.9")               # plus the configured one from /etc/resolv.conf
 DNS_NAMES = ("example.com", "debian.org")
 TLS_HOSTS = ("example.com", "debian.org")
@@ -36,6 +37,36 @@ def _ping(ip: str, n: int = 3) -> dict:
     loss = re.search(r"(\d+(?:\.\d+)?)% packet loss", o); rtt = re.search(r"= [\d.]+/([\d.]+)/", o)
     if not loss: return {"ok": False}
     l = float(loss.group(1)); return {"ok": l < 100, "loss_pct": l, "avg_ms": float(rtt.group(1)) if rtt else None}
+
+def _relay_url() -> str:
+    """The relay this machine is linked to, same search order as clouddesk-link; empty when unconfigured."""
+    med = os.environ.get("CLOUDDESK_MEDIUM_DIR", "/run/live/medium")
+    state = os.environ.get("CLOUDDESK_STATE", str(Path.home() / ".config" / "clouddesk"))
+    for f in (os.path.join(med, "clouddesk-relay.conf"), os.path.join(CONF_DIR, "relay.conf"), os.path.join(state, "relay.conf")):
+        try:
+            for line in Path(f).read_text().splitlines():
+                line = line.strip()
+                if line and not line.startswith("#"): return line
+        except OSError: pass
+    return ""
+
+def _relay_pubkey() -> str:
+    try: return Path(CONF_DIR, "relay-pubkey").read_text().splitlines()[0].strip()
+    except (OSError, IndexError): return ""
+
+def _relay_hello() -> dict:
+    """HTTPS GET /machine/hello on the configured relay with a fresh nonce; the answer must be a valid
+    signature from the pinned relay key. This is the PRIMARY internet signal: it proves the control
+    path (TLS + our relay), where ICMP proves only raw egress. One short timeout, no loop,
+    clouddesk-* UA (edge 1010 bans the urllib default). Skipped when no relay is configured."""
+    url, pub = _relay_url(), _relay_pubkey()
+    if not url or not pub: return {"ok": False, "skipped": True, "ms": None}
+    t0 = time.time()
+    try:
+        from clouddesk_activate import relay_proves_identity
+        ok = bool(relay_proves_identity(url, pub, timeout=5))
+    except Exception: ok = False
+    return {"ok": ok, "skipped": False, "ms": int((time.time() - t0) * 1000) if ok else None}
 
 def _resolver() -> str | None:
     try:
@@ -83,8 +114,9 @@ def _verdict(res: dict) -> str:
 def _measure() -> dict:
     gip, ifn = _gateway()
     gw = _ping(gip) if gip else ({"ok": True, "loss_pct": 0.0, "avg_ms": None} if ifn else {"ok": False})   # a default route with no gateway address counts as a router
-    anchors = [_ping(a) for a in ANCHOR_PING]
-    okp = [a for a in anchors if a["ok"]]
+    hello = _relay_hello()
+    anchors = [] if hello["ok"] else [_ping(a) for a in ANCHOR_PING]   # HTTPS to the relay primary; ICMP only as fallback
+    okp = ([{"ok": True, "loss_pct": 0.0, "avg_ms": float(hello["ms"] or 0)}] if hello["ok"] else [a for a in anchors if a["ok"]])
     tl = None
     if not okp:   # many Wi-Fi networks drop ICMP: a verified HTTPS handshake (needs DNS and a real certificate, so a captive portal fails it) also proves internet
         tl = [_tls(h) for h in TLS_HOSTS]
@@ -95,7 +127,7 @@ def _measure() -> dict:
     dq = [{"resolver": "configured" if r == cfg else r, "name": n, **_dns(r, n)} for r in rs[:3] for n in DNS_NAMES[:1]]
     dns_ok = bool([q for q in dq if q["resolver"] == "configured" and q["ok"]]) if cfg else False
     if tl is None: tl = [_tls(h) for h in TLS_HOSTS] if wan["ok"] else []
-    res = {"gateway_ip": gip, "iface": ifn, "gateway": gw, "internet": wan, "dns": {"ok": dns_ok, "queries": dq}, "tls": tl, "link": _wifi(ifn)}
+    res = {"gateway_ip": gip, "iface": ifn, "gateway": gw, "internet": wan, "dns": {"ok": dns_ok, "queries": dq}, "tls": tl, "relay_hello": hello, "link": _wifi(ifn)}
     res["verdict"] = _verdict(res); res["label_fr"], res["label_ar"] = MSG[res["verdict"]]
     return res
 

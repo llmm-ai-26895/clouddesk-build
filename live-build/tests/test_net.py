@@ -52,6 +52,39 @@ class T(unittest.TestCase):
         with mock.patch.object(nt, "REPROBE_WAIT", 0), mock.patch.object(nt, "_measure", side_effect=[red, dict(red)]) as m: r = nt.health()
         self.assertEqual((r["verdict"], m.call_count), ("red", 2))   # still red when it really is down: only one extra probe
         nt._state["t"] = 0.0; nt._state["res"] = None
+    def test_relay_hello_is_primary_and_skips_anchor_ping(self):
+        # Build-4 (cyber-ack-netgate-design-2026-12-10-15:19): a signed /machine/hello from the pinned
+        # relay proves the control path - ICMP anchors are only the fallback signal.
+        rc = Path(os.environ["CLOUDDESK_STATE"]) / "relay.conf"; rc.write_text("https://relay.invalid\n")
+        try:
+            with mock.patch.object(nt, "_relay_pubkey", return_value="pub"), \
+                 mock.patch("clouddesk_activate.relay_proves_identity", return_value=True):
+                r, calls = self.run_health()
+        finally: rc.unlink()
+        self.assertEqual(r["relay_hello"], {"ok": True, "skipped": False, "ms": r["relay_hello"]["ms"]})
+        self.assertTrue(r["internet"]["ok"])
+        self.assertEqual([c for c in calls if c[0] == "ping" and c[-1] in nt.ANCHOR_PING], [])
+    def test_relay_hello_down_falls_back_to_icmp(self):
+        rc = Path(os.environ["CLOUDDESK_STATE"]) / "relay.conf"; rc.write_text("https://relay.invalid\n")
+        try:
+            with mock.patch.object(nt, "_relay_pubkey", return_value="pub"), \
+                 mock.patch("clouddesk_activate.relay_proves_identity", return_value=False):
+                r, calls = self.run_health()
+        finally: rc.unlink()
+        self.assertFalse(r["relay_hello"]["ok"])
+        self.assertTrue(r["internet"]["ok"])   # via the ICMP anchors
+        self.assertTrue([c for c in calls if c[0] == "ping" and c[-1] in nt.ANCHOR_PING])
+    def test_relay_hello_and_icmp_down_tls_still_saves_verdict(self):
+        rc = Path(os.environ["CLOUDDESK_STATE"]) / "relay.conf"; rc.write_text("https://relay.invalid\n")
+        try:
+            with mock.patch.object(nt, "_relay_pubkey", return_value="pub"), \
+                 mock.patch("clouddesk_activate.relay_proves_identity", return_value=False):
+                r, _ = self.run_health(ping=PING_BAD)
+        finally: rc.unlink()
+        self.assertNotEqual(r["verdict"], "red")
+    def test_no_relay_configured_hello_is_skipped(self):
+        r, _ = self.run_health()
+        self.assertEqual(r["relay_hello"], {"ok": False, "skipped": True, "ms": None})
     def test_icmp_blocked_but_https_works_is_not_red(self):
         r, _ = self.run_health(ping=PING_BAD); self.assertTrue(r["internet"]["ok"]); self.assertNotEqual(r["verdict"], "red"); self.assertEqual(r["internet"]["avg_ms"], 40.0)
     def test_default_route_without_gateway_address_is_not_red(self):

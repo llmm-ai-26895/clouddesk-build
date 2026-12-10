@@ -11,6 +11,23 @@ def has_conf():
             if any(l.strip() and not l.startswith("#") for l in open(f)): return True
         except OSError: pass
     return False
+def net_ok() -> bool:
+    """HTTPS primary: one GET of the pinned directory file (the first host activation must reach) -
+    https only, no redirect, size-capped, clouddesk-directory/1 UA via D.fetch. ICMP is a fallback
+    SIGNAL only: ping ok with HTTPS down means 'internet but control path down' - never proceed on
+    ICMP alone (captive portals answer ping but not HTTPS). One short timeout, no loop in the gate."""
+    try:
+        import clouddesk_directory as D
+        url, _, _ = D.load_config("/etc/clouddesk")
+        D.fetch(url, timeout=5); return True
+    except Exception: pass
+    icmp = subprocess.run(["ping", "-n", "-q", "-c", "1", "-W", "2", "1.1.1.1"], capture_output=True).returncode == 0
+    try:
+        import clouddesk_admin_core as core
+        core.audit("autoactivate_net", https=False, icmp=icmp)
+    except Exception: pass
+    return False
+
 def main():
     if "clouddesk.safe" in open("/proc/cmdline").read(): return 0
     if not os.path.exists("/etc/clouddesk/enroll-token") or has_conf(): return 0
@@ -20,7 +37,7 @@ def main():
     wait = 10
     while not has_conf():
         try:
-            A.activate(__import__("pathlib").Path(STATE), net_ok=lambda: subprocess.run(["ping", "-n", "-q", "-c", "1", "-W", "2", "1.1.1.1"], capture_output=True).returncode == 0, audit=core.audit, enroll=True)
+            A.activate(__import__("pathlib").Path(STATE), net_ok=net_ok, audit=core.audit, enroll=True)
             break
         except (A.ActivateError, D.DirectoryError) as e: core.audit("autoactivate_wait", why=getattr(e, "code", "?"))
         except Exception as e: core.audit("autoactivate_error", error=str(e)[:80])
