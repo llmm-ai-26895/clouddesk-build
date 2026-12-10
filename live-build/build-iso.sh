@@ -38,6 +38,7 @@ rm -f "$SW/clouddesk-changeset-boot.service"; ln -s ../clouddesk-changeset-boot.
 rm -f "$SW/clouddesk-netwatch.service"; ln -s ../clouddesk-netwatch.service "$SW/clouddesk-netwatch.service"
 rm -f "$SW/clouddesk-media-init.service"; ln -s ../clouddesk-media-init.service "$SW/clouddesk-media-init.service"
 rm -f "$SW/clouddesk-autoactivate.service"; ln -s ../clouddesk-autoactivate.service "$SW/clouddesk-autoactivate.service"
+rm -f "$SW/clouddesk-linkwatch.service"; ln -s ../clouddesk-linkwatch.service "$SW/clouddesk-linkwatch.service"
 mkdir -p "$UW"
 if [ -f "$WORK/config/includes.chroot/etc/systemd/user/clouddesk-nolock.service" ]; then rm -f "$UW/clouddesk-nolock.service"; ln -s ../clouddesk-nolock.service "$UW/clouddesk-nolock.service"; fi
 cd "$WORK"
@@ -58,6 +59,8 @@ test -L chroot/etc/systemd/system/multi-user.target.wants/clouddesk-powerkey.ser
 test -L chroot/etc/systemd/system/multi-user.target.wants/clouddesk-update-boot.service || { echo "update-boot service symlink missing" >&2; exit 1; }
 test -L chroot/etc/systemd/user/default.target.wants/clouddesk-nolock.service || { echo "nolock service symlink missing" >&2; exit 1; }
 test -x chroot/usr/local/bin/clouddesk-link || { echo "clouddesk-link not executable" >&2; exit 1; }
+test -L chroot/etc/systemd/system/multi-user.target.wants/clouddesk-linkwatch.service || { echo "linkwatch symlink missing" >&2; exit 1; }
+test -x chroot/usr/local/bin/clouddesk-linkwatch || { echo "clouddesk-linkwatch not executable" >&2; exit 1; }
 ISO="$WORK/live-image-amd64.hybrid.iso"
 if [ ! -s "$ISO" ]; then echo "Expected ISO not found; inspect live-build output." >&2; exit 1; fi
 OUT="$ROOT/live-image-amd64-${PROFILE}.hybrid.iso"

@@ -1,0 +1,50 @@
+#!/bin/sh
+# clouddesk-linkwatch: keep the team link alive without hammering it. Recovery only: it never sends anything and
+# never touches another service. Rate-limited: at most 3 link restarts per 10-minute window, and 1 autoactivate
+# re-run per window. Does nothing while the red Stop is set (link-stop file) or in safe mode, exactly like the
+# relay-side rule that Stop is absolute. Test hook: CLOUDDESK_LINKWATCH_DRYRUN=1 prints decisions, runs no systemctl.
+set -u
+LOOP=${CLOUDDESK_LINKWATCH_LOOP:-45}
+MAX=3; WIN=600
+HOME_DIR=${CLOUDDESK_HOME:-/home/user}
+STATE="$HOME_DIR/.config/clouddesk"
+n=0; w0=0; aa0=0
+
+relay_url() {
+  for f in /run/live/medium/clouddesk-relay.conf /etc/clouddesk/relay.conf "$STATE/relay.conf"; do
+    [ -f "$f" ] || continue
+    u=$(sed -n 's#^[[:space:]]*\(https://[^[:space:]]*\)[[:space:]]*$#\1#p' "$f" | head -n1)
+    [ -n "$u" ] && { printf '%s' "$u"; return 0; }
+  done
+  return 1
+}
+
+blocked() {
+  grep -qw 'clouddesk\.safe' "${CLOUDDESK_CMDLINE:-/proc/cmdline}" 2>/dev/null && { echo "skip: safe mode"; return 0; }
+  [ -e "$STATE/link-stop" ] && { echo "skip: stop set"; return 0; }
+  return 1
+}
+
+while :; do
+  sleep "$LOOP"
+  blocked && continue
+  now=$(date +%s)
+  if ! relay_url >/dev/null; then
+    # config lost on a machine that was linked before: re-run first-boot activation, paced
+    if [ -f "$STATE/link.json" ] && [ -x /usr/local/bin/clouddesk-autoactivate ] && [ $((now - aa0)) -ge "$WIN" ]; then
+      aa0=$now
+      logger -t clouddesk-linkwatch "relay.conf lost on a linked machine: re-running autoactivate" 2>/dev/null || true
+      [ "${CLOUDDESK_LINKWATCH_DRYRUN:-0}" = 1 ] || systemctl restart clouddesk-autoactivate.service 2>/dev/null || true
+    fi
+    continue
+  fi
+  systemctl is-active --quiet clouddesk-link.service && { n=0; continue; }
+  [ $((now - w0)) -ge "$WIN" ] && { w0=$now; n=0; }
+  [ "$n" -ge "$MAX" ] && continue
+  n=$((n + 1))
+  logger -t clouddesk-linkwatch "link down with a configured relay: restart $n/$MAX in this window" 2>/dev/null || true
+  if [ "${CLOUDDESK_LINKWATCH_DRYRUN:-0}" != 1 ]; then
+    systemctl reset-failed clouddesk-link.service 2>/dev/null || true
+    systemctl restart clouddesk-link.service 2>/dev/null || true
+  fi
+done

@@ -1,0 +1,12 @@
+[Unit]
+Description=CloudDesk link watchdog (paced recovery of the team link; never acts on the machine)
+After=clouddesk-link.service live-config.service
+ConditionPathExists=/home/user
+ConditionKernelCommandLine=!clouddesk.safe
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/clouddesk-linkwatch
+Restart=on-failure
+RestartSec=30
+[Install]
+WantedBy=multi-user.target
