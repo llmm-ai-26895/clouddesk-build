@@ -8,7 +8,7 @@ ONLY clouddesk-link.service. Its credential (rescue.json, 0600) is generated on-
 is NOT the main link's credentials file; a stolen main-link token alone cannot drive it.
 Independent of relay.conf: when it is lost the poller may only report status and re-run
 autoactivate. Test hook: CLOUDDESK_RESCUE_DRYRUN=1 prints instead of systemctl/notify."""
-import json, os, secrets, subprocess, time, urllib.request, urllib.error
+import json, os, secrets, subprocess, time, urllib.request, urllib.error, urllib.parse
 from pathlib import Path
 import clouddesk_admin_core as core
 
@@ -98,7 +98,7 @@ def do_reregister(order: dict, relay_pubkey_b64: str) -> str:
     if not isinstance(order, dict): return "bad-order"
     if order.get("machine_id") != credential()["machine_id"]:
         core.audit("rescue_reregister_rejected", reason="machine"); return "not-this-machine"
-    try: exp = float(order.get("exp", 0)); iat = float(order.get("iat", 0))
+    try: exp = int(order.get("exp", 0)); iat = int(order.get("iat", 0))
     except (TypeError, ValueError): return "bad-order"
     now = _now()
     if not (now <= exp and 0 < exp - iat <= REREG_TTL):
@@ -141,7 +141,8 @@ def execute(verb: str, order: dict | None, relay_pubkey_b64: str, stopped: bool 
 def _req(method: str, url: str, body: dict | None, cred: dict, timeout: float = 30) -> tuple[int, dict]:
     import hashlib, hmac as hm
     ts = str(int(_now())); data = json.dumps(body).encode() if body is not None else b""
-    sig = hm.new(cred["secret"].encode(), ("%s|%s|%s|" % (ts, cred["machine_id"], url)).encode() + data, hashlib.sha256).hexdigest()
+    pu = urllib.parse.urlsplit(url); target = pu.path + ("?" + pu.query if pu.query else "")
+    sig = hm.new(cred["secret"].encode(), ("%s|%s|%s|" % (ts, cred["machine_id"], target)).encode() + data, hashlib.sha256).hexdigest()
     r = urllib.request.Request(url, data=data or None, method=method, headers={"Content-Type": "application/json", "X-Machine-Id": cred["machine_id"], "X-Rescue-Ts": ts, "X-Rescue-Sig": sig})
     try:
         with urllib.request.urlopen(r, timeout=timeout) as resp: return resp.status, json.loads(resp.read() or b"{}")

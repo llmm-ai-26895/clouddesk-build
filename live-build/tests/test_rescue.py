@@ -44,7 +44,7 @@ class RescueTests(unittest.TestCase):
         from clouddesk_link import canonical_args
         sk = Ed25519PrivateKey.generate(); pk = sk.public_key()
         pub = base64.b64encode(pk.public_bytes(Encoding.Raw, PublicFormat.Raw)).decode()
-        now = time.time(); exp = now + 240 if exp is None else exp; iat = now if iat is None else iat
+        now = int(time.time()); exp = now + 240 if exp is None else int(exp); iat = now if iat is None else int(iat)
         o = {"machine_id": mid, "exp": exp, "iat": iat, "nonce": nonce}
         o["sig"] = base64.b64encode(sk.sign(canonical_args({"verb": "re-register", "machine_id": mid, "exp": exp, "iat": iat, "nonce": nonce}).encode())).decode()
         return o, pub
