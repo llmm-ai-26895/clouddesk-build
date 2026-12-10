@@ -1,25 +1,36 @@
 #!/bin/sh
-# CloudDesk: make /home survive reboots on the USB stick you booted from. Run as root:  sudo clouddesk-persistence [--size-mb N]
-# One method (documented in live-boot(7)): a filesystem labelled "persistence" holding persistence.conf:
+# CloudDesk: make /home survive reboots on the USB stick you booted from, and add a Windows-shared space.
+# Run as root:  sudo clouddesk-persistence [--size-mb N] [--share-mb N]
+# Persistence method (documented in live-boot(7)): a filesystem labelled "persistence" holding persistence.conf:
 #  A) PARTITION: there is >= 512 MiB of free space after the last partition (typical after writing the ISO in DD mode
-#     to a bigger stick): one new ext4 partition labelled persistence is added in that space: 5120 MiB (5 GB) by default, or all the
+#     to a bigger stick): ONE new ext4 partition labelled persistence is added in that space: 5120 MiB (5 GB) by default, or all the
 #     free space if less (--size-mb N to change). Nothing is deleted or resized.
+#  SHARE: when free space also allows (>= 512 MiB left after the persistence partition), ONE exFAT partition labelled
+#     "CloudDesk" is added BEFORE the persistence partition: 5120 MiB by default (--share-mb N to change, 0 disables).
+#     Windows and the live system both read and write it: it is the space for projects shared with Windows. In the live
+#     system it is mounted at "/home/user/Espace USB" (clouddesk-sharemount). Windows 10 1703+ shows it directly.
 #  (A file named "persistence" on the live FAT partition is NOT used: live-boot never searches the partition the live files are on. So on a FAT stick without free space this tool refuses and creates nothing; use the Rufus persistent-partition slider or DD mode.)
-# It touches ONLY the disk that holds the live medium, never deletes, moves or resizes an existing partition and never creates
-# a new partition table. The ONLY change to the table is method A: one entry appended with "sfdisk --append"
-# into free space after the end of the last partition (re-checked right before writing; refused if the table changed, is not
-# MBR/GPT, or an MBR already has 4 entries). It asks you to type the device name to confirm. Test hook: CLOUDDESK_PERSIST_DRYRUN=1 CLOUDDESK_PERSIST_DISK=<image>
-# CLOUDDESK_PERSIST_MED=<name> CLOUDDESK_PERSIST_FSTYPE=<fs> prints the plan only and writes nothing.
+# It touches ONLY the disk that holds the live medium, which must be REMOVABLE (an internal disk is refused), and it
+# refuses when partitions of that disk are mounted outside the live system. It never deletes, moves or resizes an existing
+# partition and never creates a new partition table. The ONLY change to the table is method A: new entries appended with
+# "sfdisk --append" into free space after the end of the last partition (re-checked right before writing; refused if the
+# table changed, is not MBR/GPT, or an MBR has no free slot: with 3 primary entries only the persistence partition is added).
+# It asks you to type the device name to confirm. Test hooks: CLOUDDESK_PERSIST_DRYRUN=1 CLOUDDESK_PERSIST_DISK=<image>
+# CLOUDDESK_PERSIST_MED=<name> CLOUDDESK_PERSIST_FSTYPE=<fs> prints the plan only and writes nothing;
+# CLOUDDESK_PERSIST_REMOVABLE=0 simulates a non-removable disk; CLOUDDESK_PERSIST_SHARE_MP=<dir> moves the mount point.
 set -eu
-SIZE_MB=5120; PLAN_ONLY=0; CONFIRM_DISK=""
-while [ $# -gt 0 ]; do case "$1" in --size-mb) SIZE_MB=${2:?}; shift 2 ;; --plan) PLAN_ONLY=1; shift ;; --confirm-disk) CONFIRM_DISK=${2:?}; shift 2 ;; *) echo "Usage: sudo clouddesk-persistence [--size-mb N] [--plan] [--confirm-disk /dev/X]" >&2; exit 2 ;; esac; done
+SIZE_MB=5120; SHARE_MB=5120; PLAN_ONLY=0; CONFIRM_DISK=""
+while [ $# -gt 0 ]; do case "$1" in --size-mb) SIZE_MB=${2:?}; shift 2 ;; --share-mb) SHARE_MB=${2:?}; shift 2 ;; --plan) PLAN_ONLY=1; shift ;; --confirm-disk) CONFIRM_DISK=${2:?}; shift 2 ;; *) echo "Usage: sudo clouddesk-persistence [--size-mb N] [--share-mb N] [--plan] [--confirm-disk /dev/X]" >&2; exit 2 ;; esac; done
 case "$SIZE_MB" in ''|*[!0-9]*) echo "--size-mb needs a number." >&2; exit 2 ;; esac
 [ "$SIZE_MB" -ge 128 ] && [ "$SIZE_MB" -le 1048576 ] || { echo "--size-mb must be 128 to 1048576." >&2; exit 2; }
+case "$SHARE_MB" in ''|*[!0-9]*) echo "--share-mb needs a number." >&2; exit 2 ;; esac
+[ "$SHARE_MB" -le 1048576 ] || { echo "--share-mb must be 0 to 1048576." >&2; exit 2; }
 DRY=${CLOUDDESK_PERSIST_DRYRUN:-0}
 if [ "$DRY" != 1 ]; then [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }; fi
 die() { echo "$*" >&2; exit 1; }
+[ "${CLOUDDESK_PERSIST_REMOVABLE:-}" = "0" ] && die "The disk is not removable (internal disk): refusing to add partitions. Nothing done."
 if [ "$DRY" = 1 ]; then
-  MED=${CLOUDDESK_PERSIST_MED:-test}; DISK=${CLOUDDESK_PERSIST_DISK:?}; MEDFS=${CLOUDDESK_PERSIST_FSTYPE:-iso9660}; MEDDIR=${CLOUDDESK_PERSIST_MEDDIR:-/run/live/medium}
+  MED=${CLOUDDESK_PERSIST_MED:-test}; DISK=${CLOUDDESK_PERSIST_DISK:?}; MEDFS=${CLOUDDESK_PERSIST_FSTYPE:-iso9660}; MEDDIR=${CLOUDDESK_PERSIST_MEDDIR:-/run/live/medium}; PK=""
 else
   MEDDIR=/run/live/medium
   MED=$(findmnt -no SOURCE "$MEDDIR" 2>/dev/null || true)
@@ -28,6 +39,11 @@ else
   [ -n "$PK" ] || die "Cannot find the disk of $MED. Nothing done."
   DISK=/dev/$PK; [ -b "$DISK" ] || die "Cannot find the disk of $MED. Nothing done."
   MEDFS=$(findmnt -no FSTYPE "$MEDDIR" 2>/dev/null || true)
+  # the stick must be removable: never write partition entries onto an internal disk
+  if [ -r "/sys/block/$PK/removable" ] && [ "$(cat "/sys/block/$PK/removable" 2>/dev/null)" != "1" ]; then die "The disk $DISK is not removable (internal disk): refusing to add partitions. Nothing done."; fi
+  # and none of its partitions may be mounted outside the live system (the live medium itself is)
+  MNTS=$(lsblk -lnpo MOUNTPOINT "$DISK" 2>/dev/null | grep -v '^$' | grep -v '^/run/live/' || true)
+  [ -z "$MNTS" ] || die "Partitions of $DISK are mounted outside the live system; eject them first. Nothing done."
 fi
 # already done?
 if [ "$DRY" != 1 ]; then
@@ -71,9 +87,16 @@ case "$PLAN" in
     set -- $PLAN; LABEL=$2; SEC=$3; START=$4; END=$5; FREE=$6; NP=$7
     echo "Partition table: ${LABEL:-?}, $NP partition(s), free space after the last one: $FREE MiB"
     PSIZE=$SIZE_MB; [ "$FREE" -ge "$SIZE_MB" ] || PSIZE=$FREE   # default 5120 MiB (5 GB data area); a smaller stick gets all its free space
+    SHARE_SIZE=0
     if [ "$FREE" -ge 512 ]; then
       if [ "$LABEL" = dos ] && [ "$NP" -ge 4 ]; then echo "The MBR table already has 4 primary partitions: a partition cannot be added."
-      else METHOD=partition; fi
+      else METHOD=partition
+        # the Windows-shared exFAT partition takes what is left after the persistence one (min 512 MiB); MBR with 3 entries has only one free slot
+        if [ "$SHARE_MB" -gt 0 ] && ! { [ "$LABEL" = dos ] && [ "$NP" -ge 3 ]; }; then
+          REMFREE=$((FREE - PSIZE))
+          if [ "$REMFREE" -ge 512 ]; then SHARE_SIZE=$SHARE_MB; [ "$REMFREE" -ge "$SHARE_MB" ] || SHARE_SIZE=$REMFREE; fi
+        fi
+      fi
     else echo "Not enough free space after the last partition ($FREE MiB, need 512)."; fi ;;
   NOTABLE) echo "No readable partition table on $DISK, so no partition will be created (this tool never creates a partition table)." ;;
   *) echo "The partition table of $DISK could not be read." ;;
@@ -84,12 +107,19 @@ if [ -z "$METHOD" ]; then
     *) die "No safe method here (live medium filesystem: ${MEDFS:-unknown}). Nothing done. Write the stick with a larger size/DD mode, or use Rufus with a persistent partition size." ;;
   esac
 fi
+SHSECT=0; PSTART=${START:-0}
 if [ "$METHOD" = partition ]; then
-  echo; echo "Plan: add ONE partition of $PSIZE MiB starting at sector $START (free space: $FREE MiB), ext4, label persistence, with /home persistence."
-  echo "No existing partition is deleted or resized. Other disks are never touched."
+  if [ "${SHARE_SIZE:-0}" -gt 0 ]; then
+    SHSECT=$((SHARE_SIZE * 1048576 / SEC)); PSTART=$((START + SHSECT))
+    echo; echo "Plan: add TWO partitions on $DISK: (1) $SHARE_SIZE MiB exFAT labelled CloudDesk, the space shared with Windows, starting at sector $START; (2) $PSIZE MiB ext4 labelled persistence (keeps /home), starting at sector $PSTART. Free space: $FREE MiB."
+    echo "No existing partition is deleted or resized. Other disks are never touched."
+  else
+    echo; echo "Plan: add ONE partition of $PSIZE MiB starting at sector $START (free space: $FREE MiB), ext4, label persistence, with /home persistence."
+    echo "No existing partition is deleted or resized. Other disks are never touched."
+  fi
 fi
-if [ "$PLAN_ONLY" = 1 ]; then echo "PLAN-ONLY disk=$DISK method=$METHOD size_mb=${PSIZE:-$SIZE_MB} free_mib=${FREE:-}"; exit 0; fi
-if [ "$DRY" = 1 ]; then echo "PLAN method=$METHOD start=${START:-} end=${END:-} free_mib=${FREE:-} size_mb=${PSIZE:-$SIZE_MB}"; exit 0; fi
+if [ "$PLAN_ONLY" = 1 ]; then echo "PLAN-ONLY disk=$DISK method=$METHOD size_mb=${PSIZE:-$SIZE_MB} share_mb=${SHARE_SIZE:-0} free_mib=${FREE:-}"; exit 0; fi
+if [ "$DRY" = 1 ]; then echo "PLAN method=$METHOD start=${START:-} end=${END:-} free_mib=${FREE:-} size_mb=${PSIZE:-$SIZE_MB} share_mb=${SHARE_SIZE:-0} share_start=${START:-}"; exit 0; fi
 if [ -n "$CONFIRM_DISK" ]; then ANS=$CONFIRM_DISK; else printf "To continue type the disk name exactly (%s): " "$DISK"; read -r ANS; fi
 [ "$ANS" = "$DISK" ] || { echo "Cancelled."; exit 1; }
 CONF=$(mktemp -d); printf "/home union\n/etc/NetworkManager/system-connections union\n" > "$CONF/persistence.conf"   # saved Wi-Fi networks follow the stick to another computer
@@ -99,15 +129,39 @@ if [ "$METHOD" = partition ]; then
   LASTEND=$(sfdisk -J "$DISK" 2>/dev/null | "$PY" -c 'import sys,json;ps=json.load(sys.stdin)["partitiontable"].get("partitions",[]);print(max([p["start"]+p["size"] for p in ps] or [0]))' 2>/dev/null || echo bad)
   case "$LASTEND" in ''|*[!0-9]*) die "Cannot re-read the partition table. Nothing done." ;; esac
   [ "$START" -ge "$LASTEND" ] || die "The partition table changed since the check. Nothing done."
-  # --no-reread: the disk holds the mounted live medium, so the kernel refuses to re-read the whole table ("disk is in use"). The table is still written; only the NEW partition is then registered with partx -a (the mounted one is not touched).
-  echo "$START,${PSIZE}MiB,L" | sfdisk --append --no-reread --quiet "$DISK" || die "sfdisk could not add the partition. Nothing was formatted."
-  NODE=$(sfdisk -J "$DISK" 2>/dev/null | "$PY" -c 'import sys,json;s=int(sys.argv[1]);ps=json.load(sys.stdin)["partitiontable"].get("partitions",[]);print(([p["node"] for p in ps if p["start"]==s] or [""])[0])' "$START" 2>/dev/null || true)
-  NUM=$(printf '%s' "$NODE" | sed -n 's/.*[^0-9]\([0-9][0-9]*\)$/\1/p')
-  if [ -n "$NUM" ]; then partx -a --nr "$NUM" "$DISK" 2>/dev/null || partx -a "$DISK" 2>/dev/null || true; else partx -a "$DISK" 2>/dev/null || true; fi
+  # partition types: persistence is Linux (L); the share is exFAT (MBR 07 / GPT Microsoft basic data)
+  STYPE=7; [ "$LABEL" = gpt ] && STYPE=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7
+  # --no-reread: the disk holds the mounted live medium, so the kernel refuses to re-read the whole table ("disk is in use"). The table is still written; only the NEW partitions are then registered with partx -a (the mounted one is not touched).
+  if [ "${SHARE_SIZE:-0}" -gt 0 ]; then
+    printf '%s\n%s\n' "$START,${SHARE_SIZE}MiB,$STYPE" "$PSTART,${PSIZE}MiB,L" | sfdisk --append --no-reread --quiet "$DISK" || die "sfdisk could not add the partitions. Nothing was formatted."
+  else
+    printf '%s\n' "$START,${PSIZE}MiB,L" | sfdisk --append --no-reread --quiet "$DISK" || die "sfdisk could not add the partition. Nothing was formatted."
+  fi
   udevadm settle 2>/dev/null || true; sleep 2
-  NEW=$(lsblk -lnpo NAME,START,TYPE "$DISK" | awk -v s="$START" '$3=="part" && $2==s {print $1}' | head -n1)
-  [ -b "${NEW:-/nonexistent}" ] || NEW=$NODE
+  NEW2=$(sfdisk -J "$DISK" 2>/dev/null | "$PY" -c 'import sys,json;s=int(sys.argv[1]);ps=json.load(sys.stdin)["partitiontable"].get("partitions",[]);print(([p["node"] for p in ps if p["start"]==s] or [""])[0])' "$PSTART" 2>/dev/null || true)
+  NEW1=""
+  if [ "${SHARE_SIZE:-0}" -gt 0 ]; then
+    NEW1=$(sfdisk -J "$DISK" 2>/dev/null | "$PY" -c 'import sys,json;s=int(sys.argv[1]);ps=json.load(sys.stdin)["partitiontable"].get("partitions",[]);print(([p["node"] for p in ps if p["start"]==s] or [""])[0])' "$START" 2>/dev/null || true)
+  fi
+  for N in $NEW1 $NEW2; do
+    NUM=$(printf '%s' "$N" | sed -n 's/.*[^0-9]\([0-9][0-9]*\)$/\1/p')
+    if [ -n "$NUM" ]; then partx -a --nr "$NUM" "$DISK" 2>/dev/null || true; fi
+  done
+  partx -a "$DISK" 2>/dev/null || true
+  udevadm settle 2>/dev/null || true; sleep 2
+  NEW=$(lsblk -lnpo NAME,START,TYPE "$DISK" | awk -v s="$PSTART" '$3=="part" && $2==s {print $1}' | head -n1)
+  [ -b "${NEW:-/nonexistent}" ] || NEW=$NEW2
   [ -b "${NEW:-/nonexistent}" ] || die "The new partition did not appear. It was added to the table but not formatted; reboot and run this again."
+  if [ "${SHARE_SIZE:-0}" -gt 0 ]; then
+    NEWS=$(lsblk -lnpo NAME,START,TYPE "$DISK" | awk -v s="$START" '$3=="part" && $2==s {print $1}' | head -n1)
+    [ -b "${NEWS:-/nonexistent}" ] || NEWS=$NEW1
+    [ -b "${NEWS:-/nonexistent}" ] || die "The share partition did not appear. It was added to the table but not formatted; reboot and run this again."
+    mkfs.exfat -n CloudDesk "$NEWS" || die "mkfs.exfat failed on $NEWS."
+    MP=${CLOUDDESK_PERSIST_SHARE_MP:-/home/user/Espace USB}
+    mkdir -p "$MP" 2>/dev/null || true
+    mountpoint -q "$MP" 2>/dev/null || mount -t exfat -o uid=1000,gid=1000,umask=022 "$NEWS" "$MP" 2>/dev/null || true
+    echo "Share: $NEWS labelled CloudDesk (exFAT), mounted at $MP and visible from Windows."
+  fi
   mkfs.ext4 -F -q -L persistence -d "$CONF" "$NEW" || die "mkfs failed on $NEW."
   echo "Done: $NEW labelled persistence with /home union. Reboot from the stick (menu entry with persistence): files in /home are kept."
 fi

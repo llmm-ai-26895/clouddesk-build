@@ -1,0 +1,18 @@
+#!/bin/sh
+# CloudDesk: mount the shared Windows USB space (exFAT partition labelled "CloudDesk",
+# created by clouddesk-persistence) into the live user's home. Idempotent; no-op when absent.
+# Runs at boot (clouddesk-sharemount.service) and right after the partition is created.
+set -u
+MP=${CLOUDDESK_SHARE_MP:-/home/user/Espace USB}
+i=0
+DEV=""
+while [ $i -lt 10 ]; do
+  DEV=$(findfs LABEL=CloudDesk 2>/dev/null || true)
+  [ -n "$DEV" ] && break
+  i=$((i+1)); sleep 1
+done
+[ -n "$DEV" ] || exit 0
+mkdir -p "$MP" || exit 0
+mountpoint -q "$MP" 2>/dev/null && exit 0
+mount -t exfat -o uid=1000,gid=1000,umask=022 "$DEV" "$MP" 2>/dev/null || mount -o uid=1000,gid=1000,umask=022 "$DEV" "$MP" 2>/dev/null || true
+exit 0

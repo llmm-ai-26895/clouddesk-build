@@ -44,8 +44,8 @@ class PersistencePlanTests(unittest.TestCase):
             img = Path(d) / "d.img"
             subprocess.run(["truncate", "-s", "16G", str(img)], check=True)
             subprocess.run(["sfdisk", "-q", str(img)], input="label: dos\n64,3648448,0,*\n3648512,6656,ef\n", text=True, check=True, env=ENV, capture_output=True)
-            line = [l for l in SCRIPT.read_text().splitlines() if "sfdisk --append" in l and l.strip().startswith("echo")][0]
-            self.assertIn("${PSIZE}MiB", line)
+            lines = [l for l in SCRIPT.read_text().splitlines() if "sfdisk --append" in l and l.strip().startswith("printf")]
+            self.assertTrue(any("${PSIZE}MiB" in l for l in lines))
             subprocess.run(["sfdisk", "--append", "--quiet", str(img)], input="3655680,5120MiB,L\n", text=True, check=True, env=ENV, capture_output=True)
             ps = json.loads(subprocess.run(["sfdisk", "-J", str(img)], env=ENV, text=True, capture_output=True, check=True).stdout)["partitiontable"]["partitions"]
             self.assertEqual(len(ps), 3); self.assertEqual(ps[2]["size"] * 512, 5120 * 1048576)
@@ -64,7 +64,7 @@ class PersistencePlanTests(unittest.TestCase):
         s = SCRIPT.read_text(); self.assertIn("partx -a --nr", s); self.assertIn("--no-reread", s)
     def test_only_table_change_is_one_guarded_sfdisk_append(self):
         s = "\n".join(l for l in SCRIPT.read_text().splitlines() if not l.lstrip().startswith("#"))
-        self.assertEqual(s.count("sfdisk --append"), 1)
+        self.assertEqual(s.count("sfdisk --append"), 2)
         i = s.index("sfdisk --append")
         for guard in ('dos|gpt', 'LASTEND', '[ "$START" -ge "$LASTEND" ]'):
             self.assertIn(guard, s[:i])
@@ -72,25 +72,62 @@ class PersistencePlanTests(unittest.TestCase):
     def test_plan_then_separate_sfdisk_append_on_image_keeps_existing_partitions(self):
         # Covers: script PLAN (dry-run) + the identical sfdisk --append command run separately. NOT the script write path: that runs in the tester VM (root, loop image).
         import json, re
-        line = [l for l in SCRIPT.read_text().splitlines() if "sfdisk --append" in l and l.strip().startswith("echo")][0]
-        self.assertIn('"$START,${PSIZE}MiB,L" | sfdisk --append --no-reread --quiet "$DISK"', line)
-        for spec in ("label: dos\n64,3648448,0,*\n3648512,6656,ef\n", "label: gpt\n,2G,U\n,1G,L\n"):
+        lines = [l for l in SCRIPT.read_text().splitlines() if "sfdisk --append" in l and l.strip().startswith("printf")]
+        self.assertTrue(any('"$PSTART,${PSIZE}MiB,L" | sfdisk --append --no-reread --quiet "$DISK"' in l for l in lines))
+        self.assertTrue(any('"$START,${PSIZE}MiB,L" | sfdisk --append --no-reread --quiet "$DISK"' in l for l in lines))
+        for spec in ("label: dos\n64,3648448,0,*\n3648512,6656,ef\n", "label: gpt\n,500M,U\n,500M,L\n"):
             with tempfile.TemporaryDirectory() as d:
                 img = Path(d) / "d.img"
-                subprocess.run(["truncate", "-s", "6G", str(img)], check=True)
+                subprocess.run(["truncate", "-s", "4G", str(img)], check=True)
                 subprocess.run(["sfdisk", "-q", str(img)], input=spec, text=True, check=True, env=ENV, capture_output=True)
                 def parts(): return json.loads(subprocess.run(["sfdisk", "-J", str(img)], env=ENV, text=True, capture_output=True, check=True).stdout)["partitiontable"]["partitions"]
                 before = parts()
                 env = dict(ENV, CLOUDDESK_PERSIST_DRYRUN="1", CLOUDDESK_PERSIST_DISK=str(img), CLOUDDESK_PERSIST_FSTYPE="iso9660")
-                plan = subprocess.run(["sh", str(SCRIPT)], env=env, text=True, capture_output=True).stdout
+                plan = subprocess.run(["sh", str(SCRIPT), "--size-mb", "512", "--share-mb", "512"], env=env, text=True, capture_output=True).stdout
                 start = int(re.search(r"PLAN method=partition start=(\d+)", plan).group(1))
-                subprocess.run(["sfdisk", "--append", "--quiet", str(img)], input="%d,,L\n" % start, text=True, check=True, env=ENV, capture_output=True)
+                share = int(re.search(r"share_mb=(\d+)", plan).group(1))
+                psize = int(re.search(r"size_mb=(\d+)", plan).group(1))
+                self.assertEqual(share, 512); self.assertEqual(psize, 512)
+                pstart = start + share * 1048576 // 512
+                stype = "7" if spec.startswith("label: dos") else "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+                subprocess.run(["sfdisk", "--append", "--quiet", str(img)], input="%d,%dMiB,%s\n%d,%dMiB,L\n" % (start, share, stype, pstart, psize), text=True, check=True, env=ENV, capture_output=True)
                 after = parts()
                 self.assertEqual(after[:len(before)], before)
-                self.assertEqual(len(after), len(before) + 1)
+                self.assertEqual(len(after), len(before) + 2)
                 self.assertGreaterEqual(after[-1]["start"], max(p["start"] + p["size"] for p in before))
     def test_script_never_writes_a_partition_table_or_deletes(self):
         s = SCRIPT.read_text()
         for bad in ("mklabel", "mktable", "sfdisk --delete", "wipefs", "rm -rf /", "parted -s \"$DISK\" rm"):
             self.assertNotIn(bad, s)
+class SharePlanTests(unittest.TestCase):
+    def plan(self, size, extra=()):
+        with tempfile.TemporaryDirectory() as d:
+            img = Path(d) / "d.img"
+            subprocess.run(["truncate", "-s", size, str(img)], check=True)
+            subprocess.run(["sfdisk", "-q", str(img)], input="label: dos\n64,3648448,0,*\n3648512,6656,ef\n", text=True, check=True, env=ENV, capture_output=True)
+            env = dict(ENV, CLOUDDESK_PERSIST_DRYRUN="1", CLOUDDESK_PERSIST_DISK=str(img), CLOUDDESK_PERSIST_FSTYPE="iso9660")
+            r = subprocess.run(["sh", str(SCRIPT)] + list(extra), env=env, text=True, capture_output=True)
+            return r.returncode, r.stdout + r.stderr
+    def test_big_stick_plans_share_plus_persistence(self):
+        rc, out = self.plan("4G", ["--size-mb", "512", "--share-mb", "512"])
+        self.assertEqual(rc, 0); self.assertIn("share_mb=512", out); self.assertIn("CloudDesk", out); self.assertIn("TWO partitions", out)
+    def test_medium_stick_share_gets_the_remainder(self):
+        rc, out = self.plan("4G", ["--size-mb", "1024", "--share-mb", "2048"])
+        self.assertEqual(rc, 0)
+        share = int(out.split("share_mb=")[1].split()[0]); size = int(out.split("size_mb=")[1].split()[0])
+        self.assertEqual(size, 1024); self.assertTrue(512 <= share < 2048)
+    def test_tight_stick_skips_the_share(self):
+        rc, out = self.plan("3G", ["--size-mb", "5120"])
+        self.assertEqual(rc, 0); self.assertIn("share_mb=0", out); self.assertIn("ONE partition", out)
+    def test_share_disabled_with_flag(self):
+        rc, out = self.plan("4G", ["--share-mb", "0"])
+        self.assertEqual(rc, 0); self.assertIn("share_mb=0", out); self.assertIn("ONE partition", out)
+    def test_nonremovable_disk_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            img = Path(d) / "d.img"
+            subprocess.run(["truncate", "-s", "2G", str(img)], check=True)
+            subprocess.run(["sfdisk", "-q", str(img)], input="label: dos\n64,3648448,0,*\n", text=True, check=True, env=ENV, capture_output=True)
+            env = dict(ENV, CLOUDDESK_PERSIST_DRYRUN="1", CLOUDDESK_PERSIST_DISK=str(img), CLOUDDESK_PERSIST_FSTYPE="iso9660", CLOUDDESK_PERSIST_REMOVABLE="0")
+            r = subprocess.run(["sh", str(SCRIPT)], env=env, text=True, capture_output=True)
+            self.assertNotEqual(r.returncode, 0); self.assertIn("not removable", r.stdout + r.stderr); self.assertNotIn("PLAN method=partition", r.stdout)
 if __name__ == "__main__": unittest.main()

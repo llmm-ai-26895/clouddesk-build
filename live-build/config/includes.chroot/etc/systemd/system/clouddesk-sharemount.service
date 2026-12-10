@@ -1,0 +1,11 @@
+[Unit]
+Description=CloudDesk: mount the shared Windows USB space
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/clouddesk-sharemount
+
+[Install]
+WantedBy=multi-user.target
