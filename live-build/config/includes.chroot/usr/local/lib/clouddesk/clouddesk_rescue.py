@@ -4,16 +4,20 @@ Closed verb set, enforced here AND server-side: status, restart-link, wake, re-r
 No shell, no file ops, no package ops, no config writes. Red Stop is absolute: with Stop
 active the poller executes nothing except status; no verb clears Stop, ever. Autonomie is
 never re-enabled by a rescue verb (wake only pops a notification). restart-link touches
-ONLY clouddesk-link.service. Its credential (rescue.json, 0600) is generated on-device and
-is NOT the main link's credentials file; a stolen main-link token alone cannot drive it.
+ONLY clouddesk-link.service. Its secret (rescue.json, 0600) is generated on-device and is NOT
+the main link's credential; the poller answers under the LINK machine id after a one-time
+announce (POST /machine/rescue/key, Bearer = link secret) - https only, no redirects, and only
+to the relay host the signed directory pins. A stolen main-link token alone cannot drive polls:
+they HMAC with the rescue secret, which never leaves this machine except in that one POST body.
 Independent of relay.conf: when it is lost the poller may only report status and re-run
 autoactivate. State split: this service runs as root with its own STATE (CLOUDDESK_RESCUE_STATE /
 /var/lib/clouddesk-rescue); the user's dir (CLOUDDESK_USER_STATE, default /home/user/.config/clouddesk)
 is read-only here - Stop, relay.conf, autonomy - and nothing the rescue writes may land in it.
 Test hook: CLOUDDESK_RESCUE_DRYRUN=1 prints instead of systemctl/notify."""
-import json, os, secrets, subprocess, time, urllib.request, urllib.error, urllib.parse
+import json, os, re, secrets, subprocess, time, urllib.request, urllib.error, urllib.parse
 from pathlib import Path
 import clouddesk_admin_core as core
+import clouddesk_directory as D
 
 VERBS = ("status", "restart-link", "wake", "re-register")
 STATE = Path(os.environ.get("CLOUDDESK_RESCUE_STATE", os.environ.get("CLOUDDESK_STATE", str(Path.home() / ".config" / "clouddesk"))))
@@ -24,6 +28,7 @@ POLL_SEC = int(os.environ.get("CLOUDDESK_RESCUE_POLL", "60"))
 RESTART_BUDGET, RESTART_WIN = 3, 600      # max 3 link restarts per 10 min (client side; server rate-limits too)
 WAKE_WIN = 600                            # wake at most once per 10 min, client side
 REREG_TTL = 300                           # a re-register order lives 5 minutes, single use
+ANNOUNCE_BUDGET, ANNOUNCE_WIN = 3, 3600   # key announce: a few tries per hour (failed announces back off)
 
 def _f(name): return STATE / ("rescue-" + name)
 def _now(): return time.time()
@@ -33,16 +38,36 @@ def _stopped() -> bool:
     return core.stop_requested() or USER_STOP.exists()
 
 def credential() -> dict:
-    """Own credential file, 0600, created on-device; never the main link's link.json."""
+    """Own rescue secret file, 0600, created on-device; never the main link's link.json. The
+    machine id the poller answers under is the LINK's (see maybe_announce); rescue.json holds
+    only the rescue secret plus which link id it was announced for."""
     f = STATE / "rescue.json"
     if f.exists():
-        try: return json.loads(f.read_text())
+        try:
+            c = json.loads(f.read_text())
+            if isinstance(c, dict) and isinstance(c.get("secret"), str) and c["secret"]: return c
         except (OSError, ValueError): pass
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
-    c = {"machine_id": "cd-" + secrets.token_hex(6), "secret": secrets.token_urlsafe(32)}
+    c = {"secret": secrets.token_urlsafe(32)}   # 43 chars, on-device, root-owned 0600, /var/lib/clouddesk-rescue only
     fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as h: h.write(json.dumps(c))
-    core.audit("rescue_credential_created", machine_id=c["machine_id"]); return c
+    core.audit("rescue_credential_created"); return c
+
+def _save_credential(c: dict) -> None:
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(STATE / "rescue.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as h: h.write(json.dumps(c))
+
+def _link_credential() -> dict | None:
+    """Read-only look at the LINK's link.json (machine_id + secret). None until the link has
+    registered. The secret is held in memory only: never logged, audited, argv'd, or written."""
+    try:
+        d = json.loads((USER_STATE / "link.json").read_text())
+        mid, sec = str(d.get("machine_id", "")), str(d.get("secret", ""))
+        if re.fullmatch(r"cd-[0-9a-f]{12}", mid) and 32 <= len(sec) <= 128:
+            return {"machine_id": mid, "secret": sec}
+    except (OSError, ValueError): pass
+    return None
 
 def relay_url() -> str:
     """Same search order as clouddesk-link; empty when no relay is configured anywhere."""
@@ -114,7 +139,8 @@ def do_reregister(order: dict, relay_pubkey_b64: str) -> str:
     import base64
     from clouddesk_link import load_pubkey, sig_ok, canonical_args
     if not isinstance(order, dict): return "bad-order"
-    if order.get("machine_id") != credential()["machine_id"]:
+    link = _link_credential()   # the relay queues verbs under the LINK machine id
+    if not link or order.get("machine_id") != link["machine_id"]:
         core.audit("rescue_reregister_rejected", reason="machine"); return "not-this-machine"
     try: exp = int(order.get("exp", 0)); iat = int(order.get("iat", 0))
     except (TypeError, ValueError): return "bad-order"
@@ -167,6 +193,55 @@ def _req(method: str, url: str, body: dict | None, cred: dict, timeout: float = 
     except urllib.error.HTTPError as e: return e.code, {}
     except (OSError, ValueError): return 0, {}
 
+def _pinned_relay_host() -> str:
+    """Hostname of the relay per the SIGNED directory (root-pinned, verified). Empty when it cannot be
+    verified - in which case NO Bearer may leave this machine. The directory seq file lives in our own
+    STATE (D.resolve writes it), never in the user dir."""
+    try:
+        d = D.resolve(STATE, "/etc/clouddesk")
+        return urllib.parse.urlsplit(str(d.get("relay_url", ""))).hostname or ""
+    except Exception:
+        return ""
+
+def maybe_announce(base: str, link: dict, cred: dict) -> None:
+    """One-time binding of the rescue secret to the LINK machine id on the relay (POST /machine/rescue/key,
+    Bearer = link secret). The Bearer leaves this machine only over https, never following a redirect, and
+    only to the host the signed directory pins - relay.conf is user-writable, so its value alone is not
+    enough. Once per fresh state dir; failed announces retry on a budget, never in a loop."""
+    if cred.get("announced_for") == link["machine_id"]: return
+    p = urllib.parse.urlsplit(base)
+    try: port = p.port
+    except ValueError: port = -1
+    if p.scheme != "https" or p.username is not None or p.fragment or port not in (None, 443):
+        core.audit("rescue_announce_unpinned"); return   # a Bearer never leaves over cleartext or an odd port
+    host = p.hostname or ""
+    if not host or host != _pinned_relay_host():
+        core.audit("rescue_announce_unpinned"); return
+    if not _take_budget("announce", ANNOUNCE_BUDGET, ANNOUNCE_WIN):
+        core.audit("rescue_announce_rate_limited"); return
+    req = urllib.request.Request(base.rstrip("/") + "/machine/rescue/key",
+        data=json.dumps({"machine_id": link["machine_id"], "rescue_secret": cred["secret"]}).encode(),
+        method="POST",
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + link["secret"], "User-Agent": "clouddesk-rescue/1.0"})
+    op = urllib.request.build_opener(D._NoRedirect, urllib.request.HTTPSHandler())
+    try:
+        with op.open(req, timeout=15) as resp: code = resp.status
+    except urllib.error.HTTPError as e: code = e.code
+    except (OSError, ValueError): code = 0
+    if code == 200:
+        cred["announced_for"] = link["machine_id"]; _save_credential(cred)
+        core.audit("rescue_key_announced", machine_id=link["machine_id"]); return
+    if code == 409:   # relay already holds a key: success only if a poll then authenticates with OUR secret
+        c, _ = _req("GET", base.rstrip("/") + "/machine/rescue/poll", None, {"machine_id": link["machine_id"], "secret": cred["secret"]})
+        if c == 200:
+            cred["announced_for"] = link["machine_id"]; _save_credential(cred)
+            core.audit("rescue_key_announced", machine_id=link["machine_id"], via="present"); return
+        if c == 401:
+            core.audit("rescue_key_mismatch", machine_id=link["machine_id"])   # back off; NO announce retry loop
+            cred["announced_for"] = link["machine_id"]; _save_credential(cred); return
+        core.audit("rescue_announce_failed", code=c); return   # inconclusive: budget-limited retry on a later poll
+    core.audit("rescue_announce_failed", code=code)
+
 def poll_once() -> str:
     """One poll cycle. Without a relay URL: status + autoactivate re-run only."""
     cred = credential()
@@ -175,14 +250,19 @@ def poll_once() -> str:
         core.audit("rescue_no_relayconf")
         if not _stopped(): _systemctl("restart", "clouddesk-autoactivate.service")   # red Stop is absolute: no restarts, even of autoactivate
         return "no-relay-conf"
+    link = _link_credential()
+    if not link:
+        core.audit("rescue_no_link"); return "no-link"   # link not registered yet: nothing valid to poll under
+    maybe_announce(base, link, cred)
+    pcred = {"machine_id": link["machine_id"], "secret": cred["secret"]}
     key = ""
     try: key = Path("/etc/clouddesk/relay-pubkey").read_text().splitlines()[0].strip()
     except (OSError, IndexError): pass
-    code, ans = _req("GET", base.rstrip("/") + "/machine/rescue/poll", None, cred)
+    code, ans = _req("GET", base.rstrip("/") + "/machine/rescue/poll", None, pcred)
     if code in (404, 501): return "worker-not-deployed"      # rescue routes not live yet: harmless no-op
     if code != 200 or not isinstance(ans, dict) or not ans.get("verb"): return "idle"
     out = execute(str(ans.get("verb")), ans.get("order") if isinstance(ans.get("order"), dict) else None, key)
-    _req("POST", base.rstrip("/") + "/machine/rescue/result", {"id": ans.get("id"), "status": out}, cred)
+    _req("POST", base.rstrip("/") + "/machine/rescue/result", {"id": ans.get("id"), "status": out}, pcred)
     return out
 
 def main():

@@ -1,4 +1,4 @@
-import base64, json, os, tempfile, time, unittest
+import base64, json, os, tempfile, time, unittest, urllib.error, urllib.request
 from pathlib import Path
 TMP = tempfile.mkdtemp()
 TMPU = tempfile.mkdtemp()
@@ -19,6 +19,16 @@ class RescueTests(unittest.TestCase):
     def stop(self, on=True):
         p = Path(TMP) / "link-stop"
         p.touch() if on else p.unlink(missing_ok=True)
+    def _mk_link(self, mid="cd-aaaa1111bbbb", sec="L" * 43):
+        (Path(TMPU) / "link.json").write_text(json.dumps({"machine_id": mid, "secret": sec}))
+        return mid, sec
+    def _rm_link(self):
+        (Path(TMPU) / "link.json").unlink(missing_ok=True)
+    def _audits(self):
+        seen = []
+        orig = core.audit
+        core.audit = lambda *a, **k: seen.append((a, k))
+        return seen, orig
     def test_root_rescue_never_writes_user_state(self):
         # Boot-order regression (VM acceptance 2026-12-10): root rescue ran first, created admin-audit.log
         # root-owned in the USER dir, and clouddesk-link crash-looped on PermissionError. A rescue cycle may
@@ -36,6 +46,31 @@ class RescueTests(unittest.TestCase):
         self.assertFalse((Path(TMPU) / "admin-audit.log").exists())
         self.assertTrue((a / "admin-audit.log").exists(), "rescue audit must land in its own STATE")
         self.assertTrue((Path(TMP) / "rescue.json").exists())
+        # Phase 2 (build-4 rescue wiring): with relay.conf + link.json present, a full cycle
+        # (key announce via fake opener + mocked poll) must still write NOTHING under the user dir -
+        # the rescue reads link.json/relay.conf there, but every write lands in its own STATE.
+        mid, sec = self._mk_link()
+        (Path(TMPU) / "relay.conf").write_text("https://relay.invalid\n")
+        snap = {p.name: p.read_bytes() for p in Path(TMPU).iterdir()}
+        orig_req, orig_pin, orig_op = R._req, R._pinned_relay_host, urllib.request.build_opener
+        class _Resp:
+            status = 200
+            def __enter__(s): return s
+            def __exit__(s, *a): return False
+        class _Op:
+            def open(self, req, timeout=0): return _Resp()
+        try:
+            c.STATE = a
+            R._pinned_relay_host = lambda: "relay.invalid"
+            urllib.request.build_opener = lambda *aa, **k: _Op()
+            R._req = lambda *aa, **k: (200, {})
+            R.poll_once()
+            after = {p.name: p.read_bytes() for p in Path(TMPU).iterdir()}
+        finally:
+            R._req, R._pinned_relay_host, urllib.request.build_opener = orig_req, orig_pin, orig_op
+            c.STATE = orig
+            self._rm_link(); (Path(TMPU) / "relay.conf").unlink()
+        self.assertEqual(after, snap, "rescue wrote into the user state dir during announce+poll")
     def test_user_stop_file_blocks_all_but_status(self):
         # The red Stop file lives in the USER dir (the link runs as the user); root rescue must honor it.
         (Path(TMPU) / "link-stop").touch()
@@ -62,6 +97,19 @@ class RescueTests(unittest.TestCase):
         p = Path(TMP) / "rescue.json"
         self.assertTrue(p.exists()); self.assertEqual(oct(p.stat().st_mode & 0o777), "0o600")
         self.assertNotEqual(p.name, "link.json"); self.assertEqual(c, R.credential())
+        self.assertEqual(len(c["secret"]), 43)                 # secrets.token_urlsafe(32), on-device
+        self.assertNotIn("machine_id", c)                      # the poller answers under the LINK id
+    def test_no_link_registered_polls_nothing(self):
+        # Without a registered link (no link.json) there is no valid id to poll under: no request at all.
+        (Path(TMPU) / "relay.conf").write_text("https://relay.invalid\n")
+        calls = []
+        orig = R._req
+        try:
+            R._req = lambda *a, **k: calls.append(a) or (200, {})
+            self.assertEqual(R.poll_once(), "no-link")
+        finally:
+            R._req = orig; (Path(TMPU) / "relay.conf").unlink()
+        self.assertEqual(calls, [])
     def test_unknown_verb_rejected(self):
         self.assertEqual(R.execute("shell", None, ""), "unknown-verb")
         self.assertEqual(R.execute("fs_read", None, ""), "unknown-verb")
@@ -100,7 +148,10 @@ class RescueTests(unittest.TestCase):
         o["sig"] = base64.b64encode(sk.sign(canonical_args({"verb": "re-register", "machine_id": mid, "exp": exp, "iat": iat, "nonce": nonce}).encode())).decode()
         return o, pub
     def test_reregister_full_validation(self):
-        mid = R.credential()["machine_id"]
+        mid, _ = self._mk_link()   # the relay queues verbs under the LINK machine id
+        try: self._reregister_full_validation(mid)
+        finally: self._rm_link()
+    def _reregister_full_validation(self, mid):
         other, pub = self._order("cd-other")
         self.assertEqual(R.execute("re-register", other, pub), "not-this-machine")
         exp_o, _ = self._order(mid, exp=time.time() - 1, iat=time.time() - 200)
@@ -113,8 +164,14 @@ class RescueTests(unittest.TestCase):
         self.assertEqual(R.execute("re-register", good, pub), "re-registering")
         self.assertEqual(R.execute("re-register", good, pub), "already-used")
     def test_reregister_never_runs_under_stop_even_with_valid_order(self):
-        mid = R.credential()["machine_id"]; good, pub = self._order(mid, nonce="stopnonce")
-        self.assertEqual(R.execute("re-register", good, pub, stopped=True), "stopped")
+        mid, _ = self._mk_link()
+        try:
+            good, pub = self._order(mid, nonce="stopnonce")
+            self.assertEqual(R.execute("re-register", good, pub, stopped=True), "stopped")
+        finally: self._rm_link()
+    def test_reregister_without_link_is_not_this_machine(self):
+        good, pub = self._order("cd-aaaa1111bbbb", nonce="nolink")
+        self.assertEqual(R.execute("re-register", good, pub), "not-this-machine")
     def test_shipped_unit_pins_state_dirs(self):
         unit = (Path(__file__).resolve().parents[1] / "config/includes.chroot/etc/systemd/system/clouddesk-rescue.service").read_text()
         self.assertIn("Environment=CLOUDDESK_STATE=/var/lib/clouddesk-rescue", unit)
@@ -177,4 +234,123 @@ class RescueTests(unittest.TestCase):
                 if "User-Agent" not in src[i:j + 1]: bad.append(f.name + ":" + str(src[:i].count("\n") + 1))
                 i = j + 1
         self.assertEqual(bad, [])
+class _FakeResp:
+    status = 200
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+class AnnounceTests(unittest.TestCase):
+    """Build-4 rescue wiring: the one-time /machine/rescue/key announce (cyber-signed design
+    2026-12-10): Bearer to the directory-pinned host only, https + no redirects, no secret in
+    logs/audit, once per fresh state dir, 409 verified by a poll, mismatch backs off for good."""
+    LINK = {"machine_id": "cd-aaaa1111bbbb", "secret": "L" * 43}
+    def setUp(self):
+        for f in Path(TMP).glob("rescue-*"): f.unlink()
+        j = Path(TMP) / "rescue.json"
+        if j.exists(): j.unlink()
+        (Path(TMPU) / "link.json").write_text(json.dumps(self.LINK))
+        (Path(TMPU) / "relay.conf").write_text("https://relay.invalid\n")
+        self.seen, self.audits = [], []
+        self._orig = (R._req, R._pinned_relay_host, urllib.request.build_opener, core.audit)
+        R._pinned_relay_host = lambda: "relay.invalid"
+        core.audit = lambda *a, **k: self.audits.append((a, k))
+    def tearDown(self):
+        R._req, R._pinned_relay_host, urllib.request.build_opener, core.audit = self._orig
+        (Path(TMPU) / "link.json").unlink(missing_ok=True)
+        (Path(TMPU) / "relay.conf").unlink(missing_ok=True)
+    def _opener(self, resp=None, exc=None):
+        seen = self.seen
+        class Op:
+            def open(self, req, timeout=0):
+                seen.append(req)
+                if exc: raise exc
+                return resp or _FakeResp()
+        return Op()
+    def _http(self, code):
+        return urllib.error.HTTPError("https://relay.invalid/machine/rescue/key", code, str(code), {}, None)
+    def test_posts_bearer_once_to_pinned_host_and_marks(self):
+        captured = {}
+        urllib.request.build_opener = lambda *a: (captured.setdefault("handlers", a), self._opener())[1]
+        cred = R.credential()
+        R.maybe_announce("https://relay.invalid", dict(self.LINK), cred)
+        self.assertIn(R.D._NoRedirect, captured["handlers"])          # redirects are never followed
+        self.assertEqual(len(self.seen), 1)
+        req = self.seen[0]
+        self.assertEqual(req.full_url, "https://relay.invalid/machine/rescue/key")
+        self.assertEqual(req.get_method(), "POST")
+        self.assertEqual(req.headers.get("Authorization"), "Bearer " + self.LINK["secret"])
+        self.assertEqual(req.headers.get("User-agent"), "clouddesk-rescue/1.0")
+        body = json.loads(req.data.decode())
+        self.assertEqual(body["machine_id"], self.LINK["machine_id"])
+        self.assertEqual(body["rescue_secret"], cred["secret"])
+        self.assertEqual(cred["announced_for"], self.LINK["machine_id"])
+        self.assertEqual(json.loads((Path(TMP) / "rescue.json").read_text())["announced_for"], self.LINK["machine_id"])
+        blob = repr(self.audits)                                       # no secret in logs/audit, ever
+        self.assertNotIn(self.LINK["secret"], blob)
+        self.assertNotIn(cred["secret"], blob)
+        self.assertIn(("rescue_key_announced",), [a for a, k in self.audits])
+        R.maybe_announce("https://relay.invalid", dict(self.LINK), cred)  # once per fresh state dir
+        self.assertEqual(len(self.seen), 1)
+    def test_refuses_unpinned_host_no_request_leaves(self):
+        urllib.request.build_opener = lambda *a: self._opener()
+        cred = R.credential()
+        R.maybe_announce("https://user-writable-evil.invalid", dict(self.LINK), cred)
+        self.assertEqual(self.seen, [])
+        self.assertNotIn("announced_for", cred)
+        self.assertIn(("rescue_announce_unpinned",), [a for a, k in self.audits])
+        self.assertNotIn(self.LINK["secret"], repr(self.audits))
+    def test_redirect_is_terminal_not_followed(self):
+        urllib.request.build_opener = lambda *a: self._opener(exc=self._http(302))
+        cred = R.credential()
+        R.maybe_announce("https://relay.invalid", dict(self.LINK), cred)
+        self.assertEqual(len(self.seen), 1)                            # no re-issue to a redirect target
+        self.assertNotIn("announced_for", cred)
+        self.assertIn(("rescue_announce_failed",), [a for a, k in self.audits])
+        self.assertEqual([k.get("code") for a, k in self.audits if a == ("rescue_announce_failed",)], [302])
+    def test_409_then_authenticating_poll_marks_announced(self):
+        urllib.request.build_opener = lambda *a: self._opener(exc=self._http(409))
+        R._req = lambda *a, **k: (200, {})
+        cred = R.credential()
+        R.maybe_announce("https://relay.invalid", dict(self.LINK), cred)
+        self.assertEqual(cred["announced_for"], self.LINK["machine_id"])
+        self.assertIn(("rescue_key_announced",), [a for a, k in self.audits])
+    def test_409_then_401_mismatch_backs_off_no_retry_loop(self):
+        urllib.request.build_opener = lambda *a: self._opener(exc=self._http(409))
+        calls = []
+        R._req = lambda *a, **k: calls.append(a) or (401, {})
+        cred = R.credential()
+        R.maybe_announce("https://relay.invalid", dict(self.LINK), cred)
+        self.assertIn(("rescue_key_mismatch",), [a for a, k in self.audits])
+        self.assertEqual(cred["announced_for"], self.LINK["machine_id"])   # backed off
+        R.maybe_announce("https://relay.invalid", dict(self.LINK), cred)    # no announce retry loop
+        self.assertEqual(len(self.seen), 1); self.assertEqual(len(calls), 1)
+        self.assertNotIn(self.LINK["secret"], repr(self.audits))
+    def test_http_scheme_sends_no_request(self):
+        # relay.conf is user-writable: http://<pinned-host> must NOT carry the Bearer out in cleartext.
+        urllib.request.build_opener = lambda *a: self._opener()
+        cred = R.credential()
+        R.maybe_announce("http://relay.invalid", dict(self.LINK), cred)
+        self.assertEqual(self.seen, [])
+        self.assertNotIn("announced_for", cred)
+        self.assertIn(("rescue_announce_unpinned",), [a for a, k in self.audits])
+        self.assertNotIn(self.LINK["secret"], repr(self.audits))
+    def test_nondefault_port_sends_no_request(self):
+        urllib.request.build_opener = lambda *a: self._opener()
+        cred = R.credential()
+        R.maybe_announce("https://relay.invalid:8443", dict(self.LINK), cred)
+        self.assertEqual(self.seen, [])
+        self.assertNotIn("announced_for", cred)
+        self.assertIn(("rescue_announce_unpinned",), [a for a, k in self.audits])
+        self.assertNotIn(self.LINK["secret"], repr(self.audits))
+    def test_announce_budget_caps_tries_per_hour(self):
+        urllib.request.build_opener = lambda *a: self._opener(exc=OSError("net down"))
+        cred = R.credential()
+        for _ in range(4):
+            j = Path(TMP) / "rescue.json"
+            if j.exists(): j.unlink()
+            cred = R.credential()
+            R.maybe_announce("https://relay.invalid", dict(self.LINK), cred)
+        self.assertEqual(len(self.seen), 3)                            # 3 tries/hour, then quiet
+        self.assertIn(("rescue_announce_rate_limited",), [a for a, k in self.audits])
+
 if __name__ == "__main__": unittest.main()
