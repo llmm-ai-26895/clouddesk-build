@@ -161,7 +161,7 @@ def _req(method: str, url: str, body: dict | None, cred: dict, timeout: float = 
     ts = str(int(_now())); data = json.dumps(body).encode() if body is not None else b""
     pu = urllib.parse.urlsplit(url); target = pu.path + ("?" + pu.query if pu.query else "")
     sig = hm.new(cred["secret"].encode(), ("%s|%s|%s|" % (ts, cred["machine_id"], target)).encode() + data, hashlib.sha256).hexdigest()
-    r = urllib.request.Request(url, data=data or None, method=method, headers={"Content-Type": "application/json", "X-Machine-Id": cred["machine_id"], "X-Rescue-Ts": ts, "X-Rescue-Sig": sig})
+    r = urllib.request.Request(url, data=data or None, method=method, headers={"Content-Type": "application/json", "X-Machine-Id": cred["machine_id"], "X-Rescue-Ts": ts, "X-Rescue-Sig": sig, "User-Agent": "clouddesk-rescue/1.0"})
     try:
         with urllib.request.urlopen(r, timeout=timeout) as resp: return resp.status, json.loads(resp.read() or b"{}")
     except urllib.error.HTTPError as e: return e.code, {}

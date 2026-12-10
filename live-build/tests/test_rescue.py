@@ -136,4 +136,45 @@ class RescueTests(unittest.TestCase):
         os.environ["CLOUDDESK_MEDIUM_DIR"] = str(Path(TMP) / "no-medium")
         try: self.assertEqual(R.poll_once(), "no-relay-conf")
         finally: os.environ.pop("CLOUDDESK_MEDIUM_DIR")
+    def test_req_sets_rescue_user_agent(self):
+        # Edge regression (VM acceptance 2026-12-10): Cloudflare error 1010 bans urllib's default
+        # "Python-urllib/3.x" UA; every daemon poll 403'd at the edge and poll_once read it as "idle".
+        import urllib.request as u
+        seen = {}
+        class FakeResp:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b"{}"
+        orig = u.urlopen
+        u.urlopen = lambda req, timeout=0: (seen.__setitem__("req", req), FakeResp())[1]
+        try:
+            R._req("GET", "https://relay.invalid/machine/rescue/poll", None, {"machine_id": "cd-0123456789ab", "secret": "s" * 40})
+        finally:
+            u.urlopen = orig
+        self.assertEqual(seen["req"].headers.get("User-agent"), "clouddesk-rescue/1.0")
+
+    def test_shipped_relay_requests_all_set_user_agent(self):
+        # Invariant from cyber's 2026-12-10 static sweep: every urllib Request in the shipped tree that can
+        # cross the Cloudflare edge sets an explicit User-Agent (edge error 1010 bans the urllib default).
+        # clouddesk_preview.py / clouddesk_changeset.py are localhost-only and exempt (cyber classification).
+        lib = Path(__file__).resolve().parents[1] / "config" / "includes.chroot" / "usr" / "local" / "lib" / "clouddesk"
+        exempt = {"clouddesk_preview.py", "clouddesk_changeset.py"}
+        bad = []
+        for f in sorted(lib.glob("*.py")):
+            if f.name in exempt: continue
+            src = f.read_text(); i = 0
+            while True:
+                i = src.find("urllib.request.Request(", i)
+                if i < 0: break
+                depth, j = 1, i + len("urllib.request.Request(")
+                while j < len(src):
+                    if src[j] == "(": depth += 1
+                    elif src[j] == ")":
+                        depth -= 1
+                        if depth == 0: break
+                    j += 1
+                if "User-Agent" not in src[i:j + 1]: bad.append(f.name + ":" + str(src[:i].count("\n") + 1))
+                i = j + 1
+        self.assertEqual(bad, [])
 if __name__ == "__main__": unittest.main()
