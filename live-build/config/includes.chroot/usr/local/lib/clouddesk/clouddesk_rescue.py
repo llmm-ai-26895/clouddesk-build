@@ -7,13 +7,18 @@ never re-enabled by a rescue verb (wake only pops a notification). restart-link 
 ONLY clouddesk-link.service. Its credential (rescue.json, 0600) is generated on-device and
 is NOT the main link's credentials file; a stolen main-link token alone cannot drive it.
 Independent of relay.conf: when it is lost the poller may only report status and re-run
-autoactivate. Test hook: CLOUDDESK_RESCUE_DRYRUN=1 prints instead of systemctl/notify."""
+autoactivate. State split: this service runs as root with its own STATE (CLOUDDESK_RESCUE_STATE /
+/var/lib/clouddesk-rescue); the user's dir (CLOUDDESK_USER_STATE, default /home/user/.config/clouddesk)
+is read-only here - Stop, relay.conf, autonomy - and nothing the rescue writes may land in it.
+Test hook: CLOUDDESK_RESCUE_DRYRUN=1 prints instead of systemctl/notify."""
 import json, os, secrets, subprocess, time, urllib.request, urllib.error, urllib.parse
 from pathlib import Path
 import clouddesk_admin_core as core
 
 VERBS = ("status", "restart-link", "wake", "re-register")
 STATE = Path(os.environ.get("CLOUDDESK_RESCUE_STATE", os.environ.get("CLOUDDESK_STATE", str(Path.home() / ".config" / "clouddesk"))))
+USER_STATE = Path(os.environ.get("CLOUDDESK_USER_STATE", "/home/user/.config/clouddesk"))   # the link's dir, owned by the live user: root rescue READS Stop/relay.conf/autonomy here, never writes
+USER_STOP = USER_STATE / "link-stop"
 DRY = os.environ.get("CLOUDDESK_RESCUE_DRYRUN") == "1"
 POLL_SEC = int(os.environ.get("CLOUDDESK_RESCUE_POLL", "60"))
 RESTART_BUDGET, RESTART_WIN = 3, 600      # max 3 link restarts per 10 min (client side; server rate-limits too)
@@ -22,6 +27,10 @@ REREG_TTL = 300                           # a re-register order lives 5 minutes,
 
 def _f(name): return STATE / ("rescue-" + name)
 def _now(): return time.time()
+def _stopped() -> bool:
+    """Red Stop is absolute. The person's Stop file lives in the USER state dir; core.stop_requested() only
+    covers this module's own STATE, so both are checked."""
+    return core.stop_requested() or USER_STOP.exists()
 
 def credential() -> dict:
     """Own credential file, 0600, created on-device; never the main link's link.json."""
@@ -38,7 +47,7 @@ def credential() -> dict:
 def relay_url() -> str:
     """Same search order as clouddesk-link; empty when no relay is configured anywhere."""
     med = os.environ.get("CLOUDDESK_MEDIUM_DIR", "/run/live/medium")
-    for f in (os.path.join(med, "clouddesk-relay.conf"), "/etc/clouddesk/relay.conf", str(core.STATE / "relay.conf")):   # autoactivate writes relay.conf in the user dir (core.STATE), not the root rescue state
+    for f in (os.path.join(med, "clouddesk-relay.conf"), "/etc/clouddesk/relay.conf", str(USER_STATE / "relay.conf")):   # autoactivate writes relay.conf in the USER dir, not the root rescue state (read-only here)
         try:
             for line in Path(f).read_text().splitlines():
                 line = line.strip()
@@ -71,8 +80,17 @@ def link_status() -> str:
         return (r.stdout or "").strip() or "unknown"
     except (OSError, subprocess.TimeoutExpired): return "unknown"
 
+def _user_autonomy() -> str:
+    """Read-only look at the USER's autonomy file (the module's own is_on() reads core.STATE, which is the
+    root rescue dir here)."""
+    try:
+        d = json.loads((USER_STATE / "autonomy.json").read_text())
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        return str(bool(d.get("mode") == "session" and d.get("boot") == boot and time.time() < float(d.get("until", 0))))
+    except (OSError, ValueError, TypeError): return "unknown"
+
 def do_status() -> str:
-    return "link=%s stop=%s autonomy=%s" % (link_status(), core.stop_requested(), __import__("clouddesk_autonomy").is_on())
+    return "link=%s stop=%s autonomy=%s" % (link_status(), _stopped(), _user_autonomy())
 
 def do_restart_link() -> str:
     if not _take_budget("restart-link", RESTART_BUDGET, RESTART_WIN):
@@ -118,7 +136,7 @@ def do_reregister(order: dict, relay_pubkey_b64: str) -> str:
     if not sig_ok(pub, str(order.get("sig", "")), msg):
         core.audit("rescue_reregister_rejected", reason="sig"); return "bad-signature"
     # Stop is absolute even here: a re-register never clears Stop; with Stop active it does not run.
-    if core.stop_requested():
+    if _stopped():
         core.audit("rescue_reregister_rejected", reason="stopped"); return "stopped"
     ok = _systemctl("restart", "clouddesk-autoactivate.service")
     if ok:
@@ -130,7 +148,7 @@ def execute(verb: str, order: dict | None, relay_pubkey_b64: str, stopped: bool 
     """One rescue verb under the closed allowlist and the absolute Stop gate. Returns a status string only."""
     if verb not in VERBS:
         core.audit("rescue_rejected", verb=str(verb)[:40]); return "unknown-verb"
-    stopped = core.stop_requested() if stopped is None else stopped
+    stopped = _stopped() if stopped is None else stopped
     if stopped and verb != "status":
         core.audit("rescue_rejected", verb=verb, reason="stopped"); return "stopped"
     if verb == "status": return do_status()
@@ -155,7 +173,7 @@ def poll_once() -> str:
     base = relay_url()
     if not base:
         core.audit("rescue_no_relayconf")
-        if not core.stop_requested(): _systemctl("restart", "clouddesk-autoactivate.service")   # red Stop is absolute: no restarts, even of autoactivate
+        if not _stopped(): _systemctl("restart", "clouddesk-autoactivate.service")   # red Stop is absolute: no restarts, even of autoactivate
         return "no-relay-conf"
     key = ""
     try: key = Path("/etc/clouddesk/relay-pubkey").read_text().splitlines()[0].strip()

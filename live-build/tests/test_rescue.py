@@ -1,8 +1,10 @@
 import base64, json, os, tempfile, time, unittest
 from pathlib import Path
 TMP = tempfile.mkdtemp()
+TMPU = tempfile.mkdtemp()
 os.environ["CLOUDDESK_STATE"] = TMP
 os.environ["CLOUDDESK_RESCUE_STATE"] = TMP
+os.environ["CLOUDDESK_USER_STATE"] = TMPU
 os.environ["CLOUDDESK_RESCUE_DRYRUN"] = "1"
 import clouddesk_rescue as R
 import clouddesk_admin_core as core
@@ -17,6 +19,44 @@ class RescueTests(unittest.TestCase):
     def stop(self, on=True):
         p = Path(TMP) / "link-stop"
         p.touch() if on else p.unlink(missing_ok=True)
+    def test_root_rescue_never_writes_user_state(self):
+        # Boot-order regression (VM acceptance 2026-12-10): root rescue ran first, created admin-audit.log
+        # root-owned in the USER dir, and clouddesk-link crash-looped on PermissionError. A rescue cycle may
+        # write ONLY in its own dirs (core.STATE patched to A here, R.STATE=TMP), never under CLOUDDESK_USER_STATE.
+        import clouddesk_admin_core as c
+        a = Path(tempfile.mkdtemp())
+        before = set(Path(TMPU).iterdir())
+        orig = c.STATE
+        try:
+            c.STATE = a
+            R.poll_once()   # no relay conf anywhere -> audits + DRYRUN autoactivate restart
+        finally:
+            c.STATE = orig
+        self.assertEqual(set(Path(TMPU).iterdir()), before, "rescue wrote into the user state dir")
+        self.assertFalse((Path(TMPU) / "admin-audit.log").exists())
+        self.assertTrue((a / "admin-audit.log").exists(), "rescue audit must land in its own STATE")
+        self.assertTrue((Path(TMP) / "rescue.json").exists())
+    def test_user_stop_file_blocks_all_but_status(self):
+        # The red Stop file lives in the USER dir (the link runs as the user); root rescue must honor it.
+        (Path(TMPU) / "link-stop").touch()
+        try:
+            self.assertEqual(R.execute("restart-link", None, ""), "stopped")
+            self.assertEqual(R.execute("wake", None, ""), "stopped")
+            self.assertEqual(R.execute("re-register", {"machine_id": "x"}, ""), "stopped")
+            self.assertIn("stop=True", R.execute("status", None, ""))
+        finally:
+            (Path(TMPU) / "link-stop").unlink()
+    def test_unit_pins_both_state_dirs(self):
+        unit = (Path(__file__).resolve().parents[1] / "config" / "includes.chroot" / "etc" / "systemd" / "system" / "clouddesk-rescue.service").read_text()
+        self.assertIn("Environment=CLOUDDESK_STATE=/var/lib/clouddesk-rescue", unit)
+        self.assertIn("Environment=CLOUDDESK_USER_STATE=/home/user/.config/clouddesk", unit)
+    def test_relay_conf_read_from_user_state(self):
+        # relay_url() must read the user dir (autoactivate writes there), not the root rescue STATE.
+        (Path(TMPU) / "relay.conf").write_text("https://relay-from-user-dir.invalid\n")
+        try:
+            self.assertEqual(R.relay_url(), "https://relay-from-user-dir.invalid")
+        finally:
+            (Path(TMPU) / "relay.conf").unlink()
     def test_credential_is_own_0600_file_not_link_json(self):
         c = R.credential()
         p = Path(TMP) / "rescue.json"
@@ -77,8 +117,9 @@ class RescueTests(unittest.TestCase):
         self.assertEqual(R.execute("re-register", good, pub, stopped=True), "stopped")
     def test_shipped_unit_pins_state_dirs(self):
         unit = (Path(__file__).resolve().parents[1] / "config/includes.chroot/etc/systemd/system/clouddesk-rescue.service").read_text()
-        self.assertIn("Environment=CLOUDDESK_STATE=/home/user/.config/clouddesk", unit)
+        self.assertIn("Environment=CLOUDDESK_STATE=/var/lib/clouddesk-rescue", unit)
         self.assertIn("Environment=CLOUDDESK_RESCUE_STATE=/var/lib/clouddesk-rescue", unit)
+        self.assertIn("Environment=CLOUDDESK_USER_STATE=/home/user/.config/clouddesk", unit)
     def test_no_relayconf_under_stop_does_not_restart_anything(self):
         os.environ["CLOUDDESK_MEDIUM_DIR"] = str(Path(TMP) / "no-medium-2")
         calls = []

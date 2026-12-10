@@ -4,8 +4,9 @@ After=clouddesk-link.service
 
 [Service]
 Type=simple
-Environment=CLOUDDESK_STATE=/home/user/.config/clouddesk
+Environment=CLOUDDESK_STATE=/var/lib/clouddesk-rescue
 Environment=CLOUDDESK_RESCUE_STATE=/var/lib/clouddesk-rescue
+Environment=CLOUDDESK_USER_STATE=/home/user/.config/clouddesk
 StateDirectory=clouddesk-rescue
 StateDirectoryMode=0700
 ExecStart=/usr/local/bin/clouddesk-run clouddesk_rescue.py

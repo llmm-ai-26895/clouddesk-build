@@ -2,7 +2,7 @@
 """Pure logic for the opt-in admin MCP: audit, validation, confirmation nonces, auto-revert.
 No MCP SDK import, so it is unit-testable. Commands run through an injectable runner."""
 from __future__ import annotations
-import contextvars, hmac, json, os, re, secrets, shutil, subprocess, threading, time
+import contextvars, hmac, json, os, pwd, re, secrets, shutil, subprocess, threading, time
 from pathlib import Path
 from typing import Callable
 
@@ -16,12 +16,43 @@ NETWORK_ACTIONS = {"up", "down"}
 
 SOURCE = contextvars.ContextVar('clouddesk_source', default='relay')
 
+def _state_owner() -> "tuple[int, int, Path] | None":
+    """uid/gid and home of the user whose home holds STATE (/home/<name>/...), else None. A root process that
+    shares the user's STATE (netwatch, or any future root writer) must leave what it creates owned by that
+    user, or the user services crash on PermissionError (boot failure found in VM acceptance, 2026-12-10)."""
+    parts = STATE.parts
+    if len(parts) >= 3 and parts[0] == os.sep and parts[1] == "home":
+        try:
+            pw = pwd.getpwnam(parts[2]); return (pw.pw_uid, pw.pw_gid, Path(os.sep, "home", parts[2]))
+        except KeyError: return None
+    return None
+
+def _chown_state_tree(uid: int, gid: int, home: Path, fd: int | None) -> None:
+    """Give the audit log (via its fd, never by path: O_NOFOLLOW blocks a planted symlink) and every root-owned
+    directory from STATE up to /home/<name> (exclusive) to the user. lchown: a symlinked dir is never followed."""
+    if fd is not None:
+        try: os.fchown(fd, uid, gid)
+        except OSError: pass
+    for d in [STATE, *STATE.parents]:
+        if home not in d.parents: break   # stop above /home/<name>
+        try:
+            if d.lstat().st_uid == 0: os.lchown(d, uid, gid)
+        except OSError: pass
+
 def audit(event: str, **fields) -> None:
     """Append one JSON line to the audit file and mirror it to journald when `logger` exists."""
+    own = _state_owner() if os.geteuid() == 0 else None
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     rec = {"t": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "event": event, "source": SOURCE.get(), **fields}
     line = json.dumps(rec, ensure_ascii=False)
-    fd = os.open(STATE / "admin-audit.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    logf = STATE / "admin-audit.log"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+    safe_fd = None
+    if own and hasattr(os, "O_NOFOLLOW"):
+        try: safe_fd = os.open(logf, flags | os.O_NOFOLLOW, 0o600)
+        except OSError: safe_fd = None   # a planted symlink: fall back to the plain open, but never fchown through it
+    fd = safe_fd if safe_fd is not None else os.open(logf, flags, 0o600)
+    if own: _chown_state_tree(own[0], own[1], own[2], safe_fd)
     with os.fdopen(fd, "a", encoding="utf-8") as f: f.write(line + "\n")
     if shutil.which("logger"):
         try: subprocess.run(["logger", "-t", "clouddesk-admin", line], timeout=2, check=False)
