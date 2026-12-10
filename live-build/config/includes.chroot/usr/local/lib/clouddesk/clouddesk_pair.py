@@ -48,5 +48,7 @@ def qr_svg(text: str, px: int = 6, border: int = 2) -> str:
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d" shape-rendering="crispEdges"><rect width="100%%" height="100%%" fill="#fff"/><path d="%s" fill="#000"/></svg>' % (n, n, n * px, n * px, "".join(parts))
 def panel_view() -> dict:
     d = read_state(); out = {k: d.get(k) for k in ("code", "expires", "expired", "error", "revoked", "t")}
-    if d.get("qr"): out["svg"] = qr_svg(d["qr"])
+    if d.get("qr"):
+        try: out["svg"] = qr_svg(d["qr"])
+        except Exception: pass   # QR is decorative: the typed code under it always works
     return out

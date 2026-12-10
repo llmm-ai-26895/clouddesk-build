@@ -599,7 +599,9 @@ class Handler(BaseHTTPRequestHandler):
                         self._send(200,json.dumps({"ok":False,"message":CLOCK_STILL_WRONG}).encode()); return
             except (_ac.ActivateError,_dr.DirectoryError) as e:
                 self._send(200,json.dumps({"ok":False,"message":e.fr+" / "+e.ar}).encode()); return
-            except Exception:
+            except Exception as e:
+                try: _core.audit("activate_error", error=type(e).__name__)   # catch-all must not swallow the cause
+                except Exception: pass
                 self._send(200,json.dumps({"ok":False,"message":"Activation impossible pour l'instant. / تعذر التفعيل الآن."}).encode()); return
             try: subprocess.Popen(["/usr/bin/sudo","-n","/usr/bin/systemctl","restart","clouddesk-link.service"],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True,start_new_session=True)
             except OSError: pass
